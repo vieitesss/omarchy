@@ -17,8 +17,9 @@ BarWidget {
   readonly property string statusText: ready ? strings.t("status." + service.status) : ""
   readonly property string errorText: service === null ? ""
     : service.readFailed ? strings.t("readFailed")
-    : service.switchFailed ? strings.t("switchFailed") : ""
-  readonly property var icons: ({ battery: "󰁹", charging: "󰂄", held: "󰌾", full: "󰂅", idle: "󰁹" })
+    : service.switchFailed ? strings.t("switchFailed")
+    : service.saveFailed ? strings.t("saveFailed") : ""
+  readonly property var icons: ({ battery: "󰁹", charging: "󰂄", held: "󰌾", full: "󰂅", idle: "󰚥" })
 
   function close() { popupOpen = false }
 

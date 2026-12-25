@@ -23,6 +23,7 @@ Scope {
   property bool ready: false
   property bool readFailed: false
   property bool switchFailed: false
+  property bool saveFailed: false
 
   // "on", "off", or one of three for switched off while Long Life is not off yet:
   // "releasing" until the first reading, which finds out whether Omarchy was
@@ -158,6 +159,8 @@ Scope {
     blockWrites: true
     atomicWrites: true
     printErrors: false
+    onSaved: root.saveFailed = false
+    onSaveFailed: root.saveFailed = true
   }
 
   Process {

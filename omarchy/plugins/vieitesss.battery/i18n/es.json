@@ -14,5 +14,6 @@
   "holdDescription": "Deja de cargar al 95 % y vuelve a cargar al 90 %",
   "readFailed": "No se pudo leer la batería",
   "holdPaused": "En pausa por una carga completa",
-  "switchFailed": "No se pudo cambiar la carga. Se reintentará en la próxima lectura."
+  "switchFailed": "No se pudo cambiar la carga. Se reintentará en la próxima lectura.",
+  "saveFailed": "No se pudo guardar el ajuste de retención. Puede volver al anterior tras un reinicio."
 }

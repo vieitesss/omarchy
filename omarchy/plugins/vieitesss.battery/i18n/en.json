@@ -14,5 +14,6 @@
   "holdDescription": "Stops charging at 95% and starts again at 90%",
   "readFailed": "Could not read the battery",
   "holdPaused": "Paused for a full charge",
-  "switchFailed": "Could not switch charging. Trying again at the next reading."
+  "switchFailed": "Could not switch charging. Trying again at the next reading.",
+  "saveFailed": "Could not save the hold setting. It may change back after a restart."
 }
