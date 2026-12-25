@@ -25,6 +25,10 @@ Scope {
 
   // Seconds a read may run.
   property real timeLimit: 5
+  // Milliseconds between readings while active: a new sample only shows once the
+  // charts have moved on by a slot. Tests set their own.
+  property int interval: result && result.slots > 0
+    ? Math.min(3600, Math.max(60, (result.to - result.from) / result.slots)) * 1000 : 60000
   // The clock, in milliseconds. Tests set their own.
   property var clock: Date.now
 
@@ -94,10 +98,8 @@ Scope {
     }
   }
 
-  // A new sample only shows once the charts have moved on by a slot.
   Timer {
-    interval: root.result && root.result.slots > 0
-      ? Math.min(3600, Math.max(60, (root.result.to - root.result.from) / root.result.slots)) * 1000 : 60000
+    interval: root.interval
     running: root.active
     repeat: true
     onTriggered: if (!root.reading()) root.read()

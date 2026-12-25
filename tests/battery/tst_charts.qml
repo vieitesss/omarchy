@@ -27,7 +27,8 @@ TestCase {
     compare(Charts.joined(undefined, { first: 60 }), false)
     // Samples a minute apart can land 90 seconds from each other.
     compare(Charts.joined({ last: 1000 }, { first: 1090 }), true)
-    compare(Charts.joined({ last: 1000 }, { first: 1180 }), false)
+    compare(Charts.joined({ last: 1000 }, { first: 1120 }), true)
+    compare(Charts.joined({ last: 1000 }, { first: 1121 }), false)
   }
 
   function test_axis_data() {

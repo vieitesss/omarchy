@@ -119,6 +119,14 @@ ShellRoot {
   }
   function chart(metric) { return find(item => item.metric === metric)[0] }
 
+  // Whether a chart has anything drawn at a slot, between two heights of its plot.
+  function inked(metric, slot, top, bottom) {
+    const canvas = find(item => item.getContext !== undefined, chart(metric))[0]
+    const pixels = canvas.getContext("2d").getImageData(Math.floor((slot + 0.5) * canvas.width / history.result.slots), Math.ceil(top), 1, Math.floor(bottom - top)).data
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) return true
+    return false
+  }
+
   // Seconds from the start and the end of the range to the samples nearest to them.
   function edges() {
     const rows = history.result.rows
@@ -137,6 +145,20 @@ ShellRoot {
       check("charging and running down are told apart", [1, 2, 3].every(doing => rows.some(row => row.doing === doing)), true)
       check("there is nothing to say about the history", content.historyMessage, "")
     })
+    step(() => {}, () => {
+      const rows = history.result.rows, height = chart("level").plotHeight
+      const morning = rows.findIndex((row, i) => i > 0 && row.first - rows[i - 1].last > 8 * 3600)
+      const night = Math.round((rows[morning - 1].slot + rows[morning].slot) / 2)
+      check("no line crosses the night", ["level", "health", "cycles"].map(metric => inked(metric, night, 0, height)), [false, false, false])
+      // Which side of zero has the bar of a slot where the battery only did one thing.
+      const zero = chart("power").yOf(0)
+      const sides = group => {
+        const row = rows.find(row => row.power.every((power, i) => i === group ? power && power.mean > 8 : !power))
+        return [inked("power", row.slot, 0, zero - 3), inked("power", row.slot, zero + 3, height)]
+      }
+      check("charging is drawn above zero", sides(0), [true, false])
+      check("running down is drawn below zero", sides(1), [false, true])
+    }, () => ["level", "power", "health", "cycles"].every(metric => inked(metric, history.result.rows[history.result.rows.length - 1].slot, 0, chart(metric).plotHeight)))
     picture("day")
 
     // By keyboard.
@@ -167,6 +189,29 @@ ShellRoot {
     step(() => press("up", "up", "left", "enter", "left", "enter", "left", "enter"), () => {
       check("of ranges picked in a row, the last one is shown", [history.range, history.resultRange, days()], ["day", "day", 1])
     })
+
+    // The month is asked for while the week is being read.
+    const shown = []
+    step(() => {
+      history.resultRangeChanged.connect(() => shown.push(history.resultRange))
+      history.failedChanged.connect(() => shown.push("failed"))
+      history.clock = () => {
+        if (history.range === "week") Qt.callLater(() => { history.range = "month" })
+        return now * 1000
+      }
+      history.range = "week"
+    }, () => check("a reading that was overtaken is never shown", shown, ["month"]), () => history.range === "month" && settled())
+
+    // Left open, ten minutes later.
+    step(() => {
+      check("an open panel on the month reads again every hour", history.interval, 3600000)
+      history.clock = () => (now + 600) * 1000
+      history.interval = 20
+    }, () => {
+      history.interval = 3600000
+      check("an open panel reads again by itself", history.result.to, now + 600)
+    }, () => history.result.to !== now)
+    step(() => { history.clock = () => now * 1000; history.range = "day" }, () => {})
 
     // Closed.
     step(() => { content.pointed = 5; press("escape") }, () => {
