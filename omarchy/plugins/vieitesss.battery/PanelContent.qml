@@ -174,7 +174,7 @@ PanelKeyCatcher {
         anchors.right: parent.right
         visible: root.charted && root.pointed >= 0
         text: visible ? new Date((root.shown.from + (root.pointed + 0.5) * (root.shown.to - root.shown.from) / root.shown.slots) * 1000)
-          .toLocaleString(Qt.locale(Commons.I18n.formatLocale), "d MMM HH:mm") : ""
+          .toLocaleString(Qt.locale(Commons.I18n.formatLocale), root.shown.to - root.shown.from > 365 * 86400 ? "d MMM yyyy HH:mm" : "d MMM HH:mm") : ""
         color: Commons.Color.popups.text
         font.family: Style.font.family
         font.pixelSize: Style.font.caption

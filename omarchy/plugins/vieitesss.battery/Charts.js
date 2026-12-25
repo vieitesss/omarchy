@@ -71,7 +71,8 @@ function timeTicks(from, to, most) {
   for (const days of [1, 2, 3, 7, 14])
     if (span / day / days <= most) return list(i => new Date(midnight[0], midnight[1], midnight[2] + i * days), span <= 8 * day ? "ddd" : "d MMM")
   for (let months = 1; ; months = months < 3 ? months + 1 : months * 2)
-    if (span / day / 30 / months <= most) return list(i => new Date(midnight[0], i * months, 1), "MMM yy")
+    // Fewer of these fit, as they are longer. "Mar 26" would read as a day.
+    if (span / day / 30 / months <= most * 0.7) return list(i => new Date(midnight[0], i * months, 1), "MMM yyyy")
 }
 
 // Of two colours, the one that is easier to tell from another. Themes differ
