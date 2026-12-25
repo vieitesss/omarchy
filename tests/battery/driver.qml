@@ -382,12 +382,11 @@ ShellRoot {
     step(() => sample(150, { watts: 200 }), () => {
       check("a new month gets its own file", history("2026-02"), [header, "1769904030,80,53.6,200,1,1,66.99,274,0"])
       check("a finished month that cannot be compressed is not reported as a lost sample", service.recordFailed, false)
-      check("the service still says since when it records", service.recordingSince, january * 1000)
     }, recorded)
     step(() => setStateDirMode("600", "/history/2026-01.csv"), () => {}, () => !chmod.running)
     step(() => sample(210, {}), () => {
       check("the finished month is compressed at the next sample", history("2026-01"), [""])
-      check("the service still says since when it records after it", service.recordingSince, january * 1000)
+      check("the service still says since when it records", service.recordingSince, january * 1000)
     }, recorded)
 
     // The hold goes on while recording fails or hangs.

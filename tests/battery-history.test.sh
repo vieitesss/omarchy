@@ -172,12 +172,15 @@ for command in "${commands[@]}"; do
 done
 
 # A damaged last line, which bash would read as an octal number.
-fresh
-mkdir -p "$history"
-lines "$header" "0899,$values" > "$history/2026-01.csv"
-since=$("$record" "$history" "$january,$values" 2> /dev/null)
-check "a last line starting with 0 does not stop recording" "$(tail -n 1 "$history/2026-01.csv")" "$january,$values"
-check "a damaged time is not taken for the start" "$since" "$january"
+for damaged in 0899 "0$((january - 60))"; do
+    fresh
+    mkdir -p "$history"
+    lines "$header" "$damaged,$values" > "$history/2026-01.csv"
+    since=$("$record" "$history" "$january,$values" 2> /dev/null)
+    check "a last line starting with 0 does not stop recording: $damaged" \
+        "$(tail -n 1 "$history/2026-01.csv")" "$january,$values"
+    [ "$damaged" != 0899 ] || check "a damaged time is not taken for the start" "$since" "$january"
+done
 
 # Finished months that cannot be read.
 fresh
