@@ -19,6 +19,10 @@ BarWidget {
     : service.readFailed ? strings.t("readFailed")
     : service.switchFailed ? strings.t("switchFailed")
     : service.saveFailed ? strings.t("saveFailed") : ""
+  readonly property string historyText: service === null ? ""
+    : service.recordFailed ? strings.t("recordFailed")
+    : service.recordingSince > 0 ? strings.t("recordingSince").arg(new Date(service.recordingSince)
+      .toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM yyyy")) : ""
   readonly property var icons: ({ battery: "󰁹", charging: "󰂄", held: "󰌾", full: "󰂅", idle: "󰚥" })
 
   function close() { popupOpen = false }
@@ -120,6 +124,18 @@ BarWidget {
         description: root.ready && root.service.paused ? strings.t("holdPaused") : strings.t("holdDescription")
         checked: root.service !== null && root.service.hold
         onClicked: if (root.service) root.service.setHold(!root.service.hold)
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        visible: root.historyText !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: root.historyText
+        color: root.service !== null && root.service.recordFailed ? Commons.Color.urgent : Commons.Color.popups.text
+        opacity: root.service !== null && root.service.recordFailed ? 1 : 0.7
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
       }
     }
   }

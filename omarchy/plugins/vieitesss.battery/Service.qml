@@ -5,8 +5,8 @@ import Quickshell.Services.UPower
 import "HoldRule.js" as HoldRule
 
 // Reads the battery and holds it between 90% and 95% by switching Long Life
-// through Omarchy's charge limit command. One instance serves the widget on
-// every monitor, so each change is sent once.
+// through Omarchy's charge limit command. Also records a sample a minute. One
+// instance serves the widget on every monitor, so each change is sent once.
 Scope {
   id: root
 
@@ -15,6 +15,8 @@ Scope {
   property real watts: 0
   property real health: 0
   property int cycles: 0
+  property real energy: 0
+  property real energyFull: 0
   property bool onBattery: false
   property bool longLife: false
   // Omarchy is charging to 100% a single time.
@@ -24,6 +26,11 @@ Scope {
   property bool readFailed: false
   property bool switchFailed: false
   property bool saveFailed: false
+  property bool recordFailed: false
+  // When the oldest recorded sample was taken, in milliseconds, or 0 while unknown.
+  property double recordingSince: 0
+
+  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/vieitesss.battery"
 
   // "on", "off", or one of three for switched off while Long Life is not off yet:
   // "releasing" until the first reading, which finds out whether Omarchy was
@@ -47,6 +54,7 @@ Scope {
   // Not a property: running announces its change only once the process has
   // started, so a binding would still say idle right after a reading is asked for.
   function busy() { return reader.running || switcher.running || refreshQueued }
+  function recording() { return recorder.running }
 
   // UPower's numbers for the battery's State.
   readonly property int stateCharging: 1
@@ -65,14 +73,16 @@ Scope {
   property real timeLimit: 5
 
   // The command, stopped at the time limit and never at the same time as another
-  // one, not even one that an earlier shell left running: everything it starts
+  // one with the same lock, not even one that an earlier shell left running: everything it starts
   // holds the lock too. The limit is inside the lock, so it outlives a restart.
   // KILL reaches a child that ignores a polite stop and would keep the lock.
-  function bounded(command) {
-    const lock = Quickshell.env("XDG_RUNTIME_DIR") + "/vieitesss.battery.lock"
+  function bounded(command, lockName) {
+    const lock = Quickshell.env("XDG_RUNTIME_DIR") + "/" + (lockName || "vieitesss.battery.lock")
     return ["flock", "-w", String(timeLimit * 1.5), lock,
       "timeout", "-s", "KILL", String(timeLimit)].concat(command)
   }
+
+  function script(name) { return Qt.resolvedUrl(name).toString().replace(/^file:\/\//, "") }
 
   // Never overlaps a read or a switch: a reading taken before a switch would
   // undo it.
@@ -99,16 +109,18 @@ Scope {
   function take(text) {
     try {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
-      if (values.length !== 7) throw new Error("expected 7 values, got " + values.length)
+      if (values.length !== 9) throw new Error("expected 9 values, got " + values.length)
       if (typeof values[0] !== "number" || values[0] < 0 || values[0] > 100) throw new Error("impossible level: " + values[0])
-      const limit = values[6]
+      const limit = values[8]
       if (!["on", "off", "once"].includes(limit)) throw new Error("unusable charge limit: " + limit)
       level = values[0]
       deviceState = values[1]
       watts = values[2]
       health = values[3]
       cycles = values[4]
-      onBattery = values[5]
+      energy = values[5]
+      energyFull = values[6]
+      onBattery = values[7]
       longLife = limit === "on"
       once = limit === "once"
       ready = true
@@ -122,6 +134,7 @@ Scope {
     }
     settleRelease()
     act()
+    record()
   }
 
   // Sends at most one call per reading, so a failed one waits for the next.
@@ -151,6 +164,31 @@ Scope {
     if (releasing && !longLife) setMode("off")
   }
 
+  // The clock, in milliseconds. Tests set their own.
+  property var clock: Date.now
+  property int recordedMinute: -1
+
+  // Hands the latest reading to record.sh, once per minute of the clock. It has
+  // its own lock, so a write that is slow or fails never delays the hold.
+  function record() {
+    const now = clock()
+    const minute = Math.floor(now / 60000)
+    if (minute === recordedMinute) return
+    if (recorder.running) {
+      recordFailed = true
+      return
+    }
+    recordedMinute = minute
+    // Right after a forced discharge the power can read about 1,100 W.
+    const power = watts <= 200 ? watts : null
+    const sample = [Math.floor(now / 1000), level, energy, power, deviceState, onBattery ? 0 : 1, energyFull, cycles, longLife ? 1 : 0]
+    recorder.command = bounded([script("record.sh"), stateDir + "/history", sample.map(shortest).join(",")], "vieitesss.battery.history.lock")
+    recorder.running = true
+  }
+
+  // At most two decimals, and no zeros at the end.
+  function shortest(value) { return value === null ? "" : String(Number(value.toFixed(2))) }
+
   // Deferred: a process still reports running while it signals its exit.
   function runQueued() {
     if (refreshQueued) Qt.callLater(refresh)
@@ -160,7 +198,7 @@ Scope {
 
   FileView {
     id: holdFile
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/vieitesss.battery/hold"
+    path: root.stateDir + "/hold"
     blockLoading: true
     blockWrites: true
     atomicWrites: true
@@ -171,7 +209,7 @@ Scope {
 
   Process {
     id: reader
-    command: root.bounded([Qt.resolvedUrl("read.sh").toString().replace(/^file:\/\//, "")])
+    command: root.bounded([root.script("read.sh")])
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.take(text) }
     onExited: root.runQueued()
   }
@@ -183,6 +221,12 @@ Scope {
       root.switched(exitCode === 0)
       root.runQueued()
     }
+  }
+
+  Process {
+    id: recorder
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.recordingSince = Number(text) * 1000 || root.recordingSince }
+    onExited: function(exitCode) { root.recordFailed = exitCode !== 0 }
   }
 
   Timer {

@@ -58,9 +58,9 @@ ShellRoot {
   // What the fakes answer: busctl in the order the service asks, and Omarchy's
   // charge limit as on, off or once.
   function battery(values) {
-    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, limit: "off", onBattery: false }, values)
+    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, energy: 53.599999999999994, energyFull: 66.99, limit: "off", onBattery: false }, values)
     write(limitFile, v.limit)
-    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["b", v.onBattery]]
+    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["d", v.energy], ["d", v.energyFull], ["b", v.onBattery]]
       .map(p => JSON.stringify({ type: p[0], data: p[1] })).join("\n") + "\n")
   }
 
@@ -86,20 +86,35 @@ ShellRoot {
     if (component.status !== Component.Ready) console.log("not ok - widget loads: " + component.errorString())
     return component.createObject(stage, { service: Object.assign({
       ready: true, status: "idle", level: 80, watts: 0, health: 95, cycles: 1, hold: true, paused: false,
-      readFailed: false, switchFailed: false, saveFailed: false, refresh: () => {}
+      readFailed: false, switchFailed: false, saveFailed: false,
+      recordingSince: 0, recordFailed: false, refresh: () => {}
     }, values) })
   }
   function barText(status) { return widget({ status: status }).children[0].text }
 
   function idle() { return service.ready && !service.busy() }
 
+  // The service's clock while history is tested, in Unix seconds.
+  property int now: 0
+  // 2026-01-31 23:58:00 UTC, two minutes before February.
+  readonly property int january: 1769903880
+  readonly property string header: "time,level,energy_wh,watts,state,charger,full_wh,cycles,long_life"
+
+  FileView { id: monthFile; blockAllReads: true; printErrors: false }
+  function history(month) {
+    monthFile.path = Quickshell.env("HOME") + "/.local/state/vieitesss.battery/history/" + month + ".csv"
+    monthFile.reload()
+    return monthFile.text().trim().split("\n")
+  }
+  function recorded() { return idle() && !service.recording() }
+
   // Each step acts, then its checks run once until() holds: by default, once
   // the service is idle again.
   function step(act, checks, until) { steps.push({ act: act, checks: checks, until: until || idle }) }
 
   Process { id: chmod }
-  function setStateDirMode(mode) {
-    chmod.command = ["chmod", mode, Quickshell.env("HOME") + "/.local/state/vieitesss.battery"]
+  function setStateDirMode(mode, folder) {
+    chmod.command = ["chmod", mode, Quickshell.env("HOME") + "/.local/state/vieitesss.battery" + (folder || "")]
     chmod.running = true
   }
 
@@ -214,6 +229,10 @@ ShellRoot {
     step(() => { battery({ level: 99, state: 4, limit: "once" }); restart({ fullWait: 300 }) }, () => check("State 4 at 99% is waited out first", calls(), []))
     step(() => {}, () => check("the hold resumes when State 4 lasts below 100%", limit(), "on"), () => calls().length > 0 && idle())
     step(() => { battery({ level: 96, state: 4, limit: "once" }); service.refresh() }, () => check("the next full charge gets its own wait", calls(), []))
+    var waitedOut = 0
+    step(() => { battery({ level: 96, limit: "once" }); restart({ fullWait: 100 }) }, () => { waitedOut = Date.now() + 300 })
+    step(() => {}, () => {}, () => Date.now() > waitedOut)
+    step(() => service.refresh(), () => check("a full charge still charging past the wait is left alone", [calls(), limit()], [[], "once"]))
     step(() => { battery({ level: 80 }); restart() }, () => {})
     step(() => { battery({ level: 96, limit: "off" }); service.refresh() }, () => check("the hold resumes once Omarchy ends the full charge", calls(), ["on"]))
 
@@ -344,10 +363,67 @@ ShellRoot {
         2 * 1000 * 2.5 * service.timeLimit < service.readingInterval && service.readingInterval === 30000, true)
     })
 
+    // History, with the clock set by hand.
+    step(() => { battery({ level: 80 }); service.setHold(true) }, () => {})
+    var sample = (seconds, values) => { now = january + seconds; battery(values); service.refresh() }
+    step(() => { now = january; battery({ level: 80 }); restart({ clock: () => now * 1000, timeLimit: 0.5 }) }, () => {
+      check("the first reading is recorded", history("2026-01"), [header, "1769903880,80,53.6,7.05,1,1,66.99,274,0"])
+      check("the service says since when it records", service.recordingSince, january * 1000)
+      check("recording works", service.recordFailed, false)
+    }, recorded)
+    step(() => sample(30, { level: 81 }), () => check("a second reading in the same minute is not recorded", history("2026-01").length, 2), recorded)
+    step(() => sample(60, { level: 82.25, state: 2, watts: 1100, onBattery: true, limit: "on" }), () => {
+      check("the next minute is recorded, without impossible watts", history("2026-01").slice(2), ["1769903940,82.25,53.6,,2,0,66.99,274,1"])
+    }, recorded)
+    step(() => { now = january + 120; write(readingFile, "garbage\n"); service.refresh() }, () => {
+      check("a failed reading is not recorded", [service.readFailed, history("2026-01").length], [true, 3])
+    }, recorded)
+    step(() => setStateDirMode("000", "/history/2026-01.csv"), () => {}, () => !chmod.running)
+    step(() => sample(150, { watts: 200 }), () => {
+      check("a new month gets its own file", history("2026-02"), [header, "1769904030,80,53.6,200,1,1,66.99,274,0"])
+      check("a finished month that cannot be compressed is not reported as a lost sample", service.recordFailed, false)
+    }, recorded)
+    step(() => setStateDirMode("600", "/history/2026-01.csv"), () => {}, () => !chmod.running)
+    step(() => sample(210, {}), () => {
+      check("the finished month is compressed at the next sample", history("2026-01"), [""])
+      check("the service still says since when it records", service.recordingSince, january * 1000)
+    }, recorded)
+
+    // The hold goes on while recording fails or hangs.
+    step(() => setStateDirMode("500", "/history"), () => {}, () => !chmod.running)
+    step(() => setStateDirMode("400", "/history/2026-02.csv"), () => {}, () => !chmod.running)
+    step(() => sample(270, { level: 96 }), () => {
+      check("an unwritable folder is reported", service.recordFailed, true)
+      check("the hold works while recording fails", [calls(), limit(), service.switchFailed], [["on"], "on", false])
+    }, recorded)
+    step(() => setStateDirMode("700", "/history"), () => {}, () => !chmod.running)
+    step(() => setStateDirMode("600", "/history/2026-02.csv"), () => {}, () => !chmod.running)
+    step(() => sample(330, { level: 93, limit: "on" }), () => {
+      check("the next sample is recorded", history("2026-02").length, 4)
+      check("the report clears", service.recordFailed, false)
+    }, recorded)
+    step(() => { write(hangFile, "record"); sample(390, { level: 96 }) }, () => {
+      check("the hold does not wait for a slow write", [limit(), service.recording()], ["on", true])
+    })
+    step(() => {}, () => check("a write that hangs is stopped and reported", service.recordFailed, true), recorded)
+    step(() => { write(hangFile, ""); sample(450, {}) }, () => check("recording goes on after it", [history("2026-02").length, service.recordFailed], [5, false]), recorded)
+    // The write outlasts this step's deadline, so a hold that waited for it would fail.
+    step(() => { write(hangFile, "record"); now = january + 510; battery({ level: 93 }); restart({ clock: () => now * 1000, timeLimit: 20 }) },
+      () => {}, () => idle() && service.recording())
+    step(() => { battery({ level: 96 }); restart({ clock: () => now * 1000 }) }, () => {
+      check("the hold does not wait for a write left hanging by a restart", [limit(), service.recording()], ["on", true])
+    })
+    step(() => write(hangFile, ""), () => check("that minute is recorded once", [history("2026-02").length, service.recordFailed], [6, false]), recorded)
+    step(() => restart(), () => {})
+
     step(() => {}, () => {
       check("the bar tells not charging from on battery", barText("idle") !== barText("battery"), true)
       check("the panel says a setting was not saved", widget({ saveFailed: true }).errorText,
         "Could not save the hold setting. It may change back after a restart.")
+      check("the panel says since when it records", widget({ recordingSince: new Date(2026, 0, 31, 12).getTime() }).historyText, "Recording history since 31 Jan 2026")
+      check("the panel says nothing before the first sample", widget({}).historyText, "")
+      check("the panel says recording fails", widget({ recordingSince: 1, recordFailed: true }).historyText,
+        "Could not save the battery history. Trying again at the next sample.")
     })
   }
 }

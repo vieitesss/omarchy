@@ -59,6 +59,37 @@ Omarchy does not see edits behind a link. While you work on a plugin, run
 the plugin's link on every save, which makes Omarchy reload it. It refuses to
 replace anything that is not a link into this repo.
 
+## Battery history
+
+While the shell runs, `vieitesss.battery` saves one sample a minute under
+`${XDG_STATE_HOME:-~/.local/state}/vieitesss.battery/history/`. The current
+month is `YYYY-MM.csv`; finished months are compressed to `YYYY-MM.csv.gz`.
+A month that cannot be compressed stays as it is and is tried again at the next
+sample.
+Months follow UTC. Nothing deletes samples, and time asleep or switched off
+leaves a gap. A sample dated before 2026 comes from a wrong clock and is not
+saved.
+
+Each file starts with a header line. Values have at most two decimals.
+
+| Column | Meaning |
+| --- | --- |
+| `time` | Unix time in seconds |
+| `level` | Charge level, % |
+| `energy_wh` | Energy left, Wh |
+| `watts` | Power in or out, W; empty when the reading is above 200 |
+| `state` | UPower's State: 0 unknown, 1 charging, 2 discharging, 3 empty, 4 full, 5 waiting to charge, 6 waiting to discharge |
+| `charger` | 1 with the charger in, 0 on battery |
+| `full_wh` | Energy when full, Wh |
+| `cycles` | Charge cycles |
+| `long_life` | 1 with Long Life on, 0 with it off |
+
+Battery health is `full_wh` divided by the design capacity, 70 Wh for this
+battery.
+
+If the clock was wrong, a month can have both files, each with different
+samples.
+
 ## Third-party plugins
 
 `shell.json` also enables two plugins that this repo does not hold:
