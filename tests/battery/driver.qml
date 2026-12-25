@@ -16,6 +16,9 @@ ShellRoot {
 
   FileView { id: limitFile; path: root.fakeDir + "/limit"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: callsFile; path: root.fakeDir + "/calls"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: hangFile; path: root.fakeDir + "/hang"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: slowFile; path: root.fakeDir + "/slow"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: landedFile; path: root.fakeDir + "/landed"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: failFile; path: root.fakeDir + "/fail"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
@@ -43,6 +46,12 @@ ShellRoot {
     return limitFile.text().trim()
   }
 
+  // The slow on/off call that has taken effect since the last step began.
+  function landed() {
+    landedFile.reload()
+    return landedFile.text().trim()
+  }
+
   function failCalls(on) { write(failFile, on ? "yes" : "") }
 
   // What the fakes answer: busctl in the order the service asks, and Omarchy's
@@ -54,23 +63,29 @@ ShellRoot {
       .map(p => JSON.stringify({ type: p[0], data: p[1] })).join("\n") + "\n")
   }
 
-  function start() {
-    var component = Qt.createComponent("file://" + Quickshell.env("PLUGIN_DIR") + "/Service.qml")
+  function start(options, dir) {
+    var component = Qt.createComponent("file://" + (dir || Quickshell.env("PLUGIN_DIR")) + "/Service.qml")
     if (component.status !== Component.Ready) {
       console.log("not ok - service loads: " + component.errorString())
       Qt.exit(1)
       return
     }
-    service = component.createObject(root)
+    service = component.createObject(root, options || {})
   }
 
-  function restart() {
+  function restart(options, dir) {
     service.destroy()
-    start()
+    start(options, dir)
   }
 
-  // Each step acts, then its checks run once the service is idle again.
-  function step(act, checks) { steps.push({ act: act, checks: checks }) }
+  function idle() { return service.ready && !service.busy }
+
+  // Each step acts, then its checks run once until() holds: by default, once
+  // the service is idle again.
+  function step(act, checks, until) { steps.push({ act: act, checks: checks, until: until || idle }) }
+
+  // Lets the slow call land after a restarted service had time to act too early.
+  Timer { id: landSoon; interval: 200; onTriggered: root.write(slowFile, "") }
 
   Timer {
     id: pump
@@ -80,7 +95,7 @@ ShellRoot {
     running: true
     onTriggered: {
       if (pending) {
-        if (root.service.busy || !root.service.ready) {
+        if (!pending.until()) {
           if (Date.now() < root.deadline) return
           console.log("not ok - service settled in time")
           Qt.exit(1)
@@ -97,6 +112,7 @@ ShellRoot {
       pending = root.steps.shift()
       root.deadline = Date.now() + 5000
       root.write(callsFile, "")
+      root.write(landedFile, "")
       pending.act()
     }
   }
@@ -194,6 +210,41 @@ ShellRoot {
     step(() => { battery({ level: 96, limit: "off" }); service.setHold(true); service.setHold(false) }, () => {
       check("a quick on and off ends with Long Life off", limit(), "off")
       check("a quick on and off ends with the switch off", service.hold, false)
+    })
+
+    // Switching the hold off while a slow "on" is running.
+    var slowOn = () => { write(slowFile, "on"); battery({ level: 96 }); service.setHold(true) }
+    var onRunning = () => calls().length > 0
+    step(slowOn, () => {}, onRunning)
+    step(() => { service.setHold(false); restart(); landSoon.start() }, () => {}, () => landed() === "on" && idle())
+    step(() => service.refresh(), () => {
+      check("a slow call that lands after a restart is undone", limit(), "off")
+      check("the switch is still off", service.hold, false)
+    })
+
+    // A call or reading that hangs. Its time limit is shortened to keep this quick.
+    var quick = { timeLimit: 0.5 }
+    step(() => { write(hangFile, "on"); battery({ level: 96 }); restart(quick); service.setHold(true) }, () => {
+      check("a hung call is stopped and reported", service.switchFailed, true)
+    }, () => idle() && calls().length > 0)
+    step(() => { write(hangFile, ""); service.refresh() }, () => {
+      check("a hung call is retried at the next reading", limit(), "on")
+      check("the report of a hung call clears", service.switchFailed, false)
+    })
+    step(() => { write(hangFile, "read"); battery({ level: 97, limit: "off" }); service.refresh() }, () => {
+      check("a hung reading is stopped and reported", service.readFailed, true)
+      check("a hung reading makes no call", calls(), [])
+    })
+    step(() => { write(hangFile, ""); service.refresh() }, () => {
+      check("the reading after a hung one is taken", service.level, 97)
+      check("the hold goes on after a hung reading", calls(), ["on"])
+    })
+    // Its restart kills only the process the shell owns, not the command below it.
+    step(() => { write(hangFile, "on"); battery({ level: 96 }); service.refresh() }, () => {}, onRunning)
+    step(() => { service.setHold(false); restart(quick); write(hangFile, "") }, () => {}, () => service.readFailed || idle())
+    step(() => service.refresh(), () => {
+      check("a call left hanging by a restart ends at its time limit", service.readFailed, false)
+      check("the hold is released after it", [service.hold, limit()], [false, "off"])
     })
   }
 }

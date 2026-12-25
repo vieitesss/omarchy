@@ -18,6 +18,7 @@ cp -- "$repo_root/tests/battery/driver.qml" "$work_root/config/shell.qml"
 # Answers the plugin's two property reads: the battery's five, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
 #!/bin/bash
+if [ "$(cat "$FAKE_DIR/hang")" = read ]; then trap '' TERM; sleep 20; fi
 case "$*" in
     *" get-property "*OnBattery) tail -n 1 "$FAKE_DIR/reading" ;;
     *" get-property "*) head -n 5 "$FAKE_DIR/reading" ;;
@@ -32,6 +33,13 @@ case "$*" in
     status) cat "$FAKE_DIR/limit" ;;
     on|off)
         echo "$1" >> "$FAKE_DIR/calls"
+        # A hang that ignores a polite stop, and a slow call whose change lands
+        # from a child process, as the real command's does.
+        if [ "$(cat "$FAKE_DIR/hang")" = "$1" ]; then trap '' TERM; sleep 20; fi
+        if [ "$(cat "$FAKE_DIR/slow")" = "$1" ]; then
+            bash -c 'until [ ! -s "$FAKE_DIR/slow" ]; do sleep 0.01; done; printf "%s" "$1" > "$FAKE_DIR/limit"; echo "$1" > "$FAKE_DIR/landed"' _ "$1"
+            exit
+        fi
         [ ! -s "$FAKE_DIR/fail" ] || exit 1
         printf '%s' "$1" > "$FAKE_DIR/limit"
         ;;
@@ -39,9 +47,14 @@ case "$*" in
 esac
 FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
+touch "$work_root/fake/hang" "$work_root/fake/slow"
+
+# A copy of the plugin whose read.sh cannot start.
+cp -r -- "$repo_root/omarchy/plugins/vieitesss.battery" "$work_root/unstartable"
+chmod -x "$work_root/unstartable/read.sh"
 
 # Only the fakes and what they need: /usr/bin holds the real charge limit command.
-for tool in bash cat env head quickshell tail timeout; do
+for tool in bash cat chmod env flock head quickshell sleep tail timeout; do
     ln -s "/usr/bin/$tool" "$work_root/bin/$tool"
 done
 test_path="$work_root/bin"
@@ -56,7 +69,7 @@ output=$(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME \
     HOME="$work_root/home" XDG_RUNTIME_DIR="$work_root/run" \
     DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
     PATH="$test_path" FAKE_DIR="$work_root/fake" \
-    PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.battery" \
+    PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.battery" UNSTARTABLE_DIR="$work_root/unstartable" \
     QT_QPA_PLATFORM=offscreen timeout 60 quickshell -p "$work_root/config" --no-color 2>&1)
 printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
 
