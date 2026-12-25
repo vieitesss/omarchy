@@ -36,7 +36,11 @@ Scope {
   readonly property bool hold: mode === "on"
   readonly property bool releasing: mode.startsWith("releasing")
 
+  // A battery held below 100% reports full too, and still does for a moment after
+  // a full charge starts. So below 100% it only counts once it has lasted.
   readonly property bool full: deviceState === stateFull
+  property bool fullSettled: false
+  property int fullWait: 300000
   readonly property bool paused: hold && HoldRule.pausedForFullCharge(root)
 
   property bool refreshQueued: false
@@ -184,6 +188,17 @@ Scope {
     running: true
     repeat: true
     onTriggered: root.refresh()
+  }
+
+  Timer {
+    interval: root.fullWait
+    running: root.once && root.full
+    repeat: true
+    onRunningChanged: root.fullSettled = false
+    onTriggered: {
+      root.fullSettled = true
+      root.refresh()
+    }
   }
 
   // Plugging and unplugging shows at once instead of at the next reading.
