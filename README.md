@@ -113,15 +113,20 @@ also when the charge to 100% was started elsewhere. Omarchy puts the limit back
 by itself at 100% or when you unplug.
 
 The panel says so if the command fails or takes more than 10 seconds. If that
-leaves the limit off, the button stays and reads "Stop at the limit", to put it
-back. After a restart of the shell it is gone; run `omarchy-battery-limit on`.
-With a limit you turned off yourself, there is no button.
+leaves the limit off, the panel says that too, and the button stays and reads
+"Stop at the limit", to put it back. After a restart of the shell it is gone;
+run `omarchy-battery-limit on`. If you restart the shell while the button says
+"Changing…", check the limit with `omarchy-battery-limit status`.
+
+There is no button with a limit you turned off yourself, nor while the battery
+cannot be read.
 
 ### Time left
 
 On battery, the panel shows UPower's estimate of the time left. UPower has none
 just after unplugging, and then nothing is shown. Nor is it shown while charging,
-because UPower counts to 100% and not to the limit.
+because UPower counts to 100% and not to the limit, nor while the battery cannot
+be read.
 
 ### Charts
 

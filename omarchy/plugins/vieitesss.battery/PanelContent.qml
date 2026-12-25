@@ -151,7 +151,7 @@ PanelKeyCatcher {
       Words {
         objectName: "timeLeft"
         anchors.verticalCenter: parent.verticalCenter
-        visible: root.widget.ready && root.service.status === "battery" && root.service.secondsLeft > 0
+        visible: root.widget.ready && !root.service.readFailed && root.service.status === "battery" && root.service.secondsLeft > 0
         horizontalAlignment: Text.AlignRight
         text: visible ? strings.t("timeLeft").arg(root.duration(root.service.secondsLeft)) : ""
       }
@@ -167,7 +167,7 @@ PanelKeyCatcher {
         hasCursor: root.cursor === "limit"
         foreground: Commons.Color.popups.text
         text: root.changing ? strings.t("limitChanging")
-          : strings.t(root.service !== null && root.service.limit !== "on" ? "limitStop" : "limitOnce")
+          : strings.t(root.service !== null && root.service.nextLimit === "on" ? "limitStop" : "limitOnce")
         onClicked: root.service.changeLimit()
       }
     }
@@ -175,7 +175,7 @@ PanelKeyCatcher {
     Words {
       objectName: "limitError"
       visible: root.service !== null && root.service.changeFailed
-      text: strings.t("limitFailed")
+      text: strings.t(root.service !== null && root.service.leftOff && root.service.limit === "off" ? "limitLeftOff" : "limitFailed")
       color: Commons.Color.urgent
     }
 

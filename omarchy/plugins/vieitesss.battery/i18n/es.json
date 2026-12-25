@@ -13,6 +13,7 @@
   "limitStop": "Parar en el límite",
   "limitChanging": "Cambiando…",
   "limitFailed": "No se pudo cambiar el límite de carga.",
+  "limitLeftOff": "No se pudo cambiar el límite de carga. Está desactivado, así que la batería se cargará al 100 %.",
   "level": "Nivel",
   "power": "Potencia",
   "health": "Salud",

@@ -13,6 +13,7 @@
   "limitStop": "Stop at the limit",
   "limitChanging": "Changing…",
   "limitFailed": "Could not change the charge limit.",
+  "limitLeftOff": "Could not change the charge limit. It is off, so the battery will charge to 100%.",
   "level": "Level",
   "power": "Power",
   "health": "Health",

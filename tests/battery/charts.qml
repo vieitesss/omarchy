@@ -39,6 +39,8 @@ ShellRoot {
     property bool recordFailed: false
     property double recordingSince: 1767571200000
     property string limit: "on"
+    property string nextLimit: "once"
+    property bool leftOff: false
     property bool canChangeLimit: true
     property bool changing: false
     property bool changeFailed: false
@@ -184,12 +186,15 @@ ShellRoot {
       check("a click while it works does nothing", service.presses, 1)
     })
     picture("limit-working")
-    step(() => { service.changing = false; service.limit = "once"; service.status = "charging"; service.watts = 45.2; press("down", "up") }, () => {
+    step(() => { service.changing = false; service.limit = "once"; service.nextLimit = "on"; service.status = "charging"; service.watts = 45.2; press("down", "up") }, () => {
       check("the keys reach the button", content.cursor, "limit")
     })
     picture("limit-once")
-    step(() => { press("down"); content.cursor = ""; service.limit = "on"; service.status = "held"; service.watts = 0; service.changeFailed = true }, () => {})
+    step(() => { press("down"); content.cursor = ""; service.limit = "on"; service.nextLimit = "once"; service.status = "held"; service.watts = 0; service.changeFailed = true }, () => {})
     picture("limit-failed")
+    step(() => { service.limit = "off"; service.nextLimit = "on"; service.leftOff = true; service.status = "charging"; service.watts = 45.2 }, () => {})
+    picture("limit-left-off")
+    step(() => { service.limit = "on"; service.nextLimit = "once"; service.leftOff = false; service.status = "held"; service.watts = 0 }, () => {})
     const height = []
     step(() => { service.changeFailed = false }, () => height.push(content.implicitHeight))
     step(() => { service.canChangeLimit = false; service.status = "battery"; service.level = 64; service.watts = 9.4; service.secondsLeft = 12345 }, () => {
