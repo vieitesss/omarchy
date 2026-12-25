@@ -90,6 +90,31 @@ battery.
 If the clock was wrong, a month can have both files, each with different
 samples.
 
+### Charts
+
+The battery panel charts the history: level, power, health and cycles, over the
+last day, week (7 days), month (30 days) or everything.
+
+- Time asleep or switched off stays empty: a line stops wherever two samples are
+  more than two minutes apart. A gap too short for the width does not show.
+- Power goes up from zero while charging and down while running on battery.
+  Level has the same colours, and is shaded down to the axis while charging.
+- Each point stands for a slot of time. The strong colour is its mean, and the
+  light one reaches its lowest and highest values, so short peaks still show.
+- Point at a chart to read all four at that time.
+- With too few samples for a range, the panel says so and draws nothing.
+
+By keyboard, the arrows or `h` `j` `k` `l` move between the ranges, the charts
+and the hold, and along the charts; `Enter` picks, `Tab` goes to the next panel
+and `Esc` closes.
+
+`thin.sh` reads the files, only while the panel is open and for at most 5
+seconds. It leaves out damaged lines, and reads a sample that is in both files
+of a month once.
+
+`tests/battery-charts.test.sh <folder>` also saves pictures of the panel, drawn
+from made-up history in a light and a dark theme.
+
 ## Third-party plugins
 
 `shell.json` also enables two plugins that this repo does not hold:
