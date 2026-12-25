@@ -19,9 +19,10 @@ ShellRoot {
 
   FileView { id: limitFile; path: root.fakeDir + "/limit"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: hangFile; path: root.fakeDir + "/hang"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: callsFile; path: root.fakeDir + "/limit-calls"; blockAllReads: true; printErrors: false }
   FileView { id: hungFile; path: root.fakeDir + "/hung"; blockWrites: true; blockAllReads: true; printErrors: false }
 
-  // Whether a reading has begun to hang since hungFile was emptied.
+  // Whether a command has begun to hang since hungFile was emptied.
   function hung() {
     hungFile.reload()
     return hungFile.text() !== ""
@@ -43,9 +44,9 @@ ShellRoot {
   // What the fakes answer: busctl in the order the service asks, and Omarchy's
   // charge limit as on, off or once.
   function battery(values) {
-    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, energy: 53.599999999999994, energyFull: 66.99, limit: "off", onBattery: false }, values)
+    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, energy: 53.599999999999994, energyFull: 66.99, secondsLeft: 0, limit: "off", onBattery: false }, values)
     write(limitFile, v.limit)
-    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["d", v.energy], ["d", v.energyFull], ["b", v.onBattery]]
+    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["d", v.energy], ["d", v.energyFull], ["x", v.secondsLeft], ["b", v.onBattery]]
       .map(p => JSON.stringify({ type: p[0], data: p[1] })).join("\n") + "\n")
   }
 
@@ -77,6 +78,39 @@ ShellRoot {
       readFailed: false, recordingSince: 0, recordFailed: false, refresh: () => {}
     }, values), bar)
   }
+  // The real panel, opened on the real service.
+  property var panel: null
+  function openPanel() {
+    const shown = widgetOn(service)
+    shown.open()
+    return shown
+  }
+  function contentOf(widget) { return Array.from(widget.children).find(child => child.objectName === "panel").loadedContent }
+  function named(name, item) {
+    if (item.objectName === name) return item
+    for (const child of Array.from(item.children)) {
+      const found = named(name, child)
+      if (found) return found
+    }
+    return null
+  }
+  // The text of a named item of the panel, or null while it is hidden.
+  function shownIn(widget, name) {
+    const item = named(name, contentOf(widget))
+    return item && item.visible ? item.text : null
+  }
+  function press() { named("limitButton", contentOf(panel)).clicked() }
+  // Omarchy's key handler asks for this again and again while the key is held.
+  function pressEnter() { contentOf(panel).activateRequested(0) }
+  // Up from wherever the keys are: the button is the first stop.
+  function toButton() { for (let i = 0; i < 3; i++) contentOf(panel).moveRequested(0, -1) }
+  // Every change of the charge limit asked for so far, by its command.
+  function changes() {
+    callsFile.reload()
+    return callsFile.text().trim().split("\n").filter(call => call !== "status").join(" ")
+  }
+  function changed() { return !service.changing && idle() }
+
   // What the bar shows, in order: the glyphs, then the percentage. Glyphs are
   // measured by an OpticalGlyph, which holds a Text of its own.
   function drawnItems(item) {
@@ -205,12 +239,15 @@ ShellRoot {
     ;[
       [80, "on", "held"], [96, "on", "held"], [100, "on", "idle"],
       [80, "off", "idle"], [96, "off", "idle"], [100, "off", "idle"],
-      [80, "once", "idle"], [96, "once", "idle"], [100, "once", "idle"]
+      [80, "once", "charging"], [96, "once", "charging"], [100, "once", "idle"]
     ].forEach(row => {
       var name = row[0] + "% with the limit " + row[1]
       step(() => { battery({ level: row[0], state: 5, limit: row[1] }); service.refresh() }, () => check("charger in, " + name, service.status, row[2]))
       step(() => { battery({ level: row[0], state: 2, limit: row[1], onBattery: true }); service.refresh() }, () => check("on battery, " + name, service.status, "battery"))
     })
+
+    // Any other state is taken at its word during a once.
+    step(() => { battery({ level: 80, state: 0, limit: "once" }); service.refresh() }, () => check("an unknown state during a once is not charging", service.status, "idle"))
 
     // Every key of the real panel on the real service, for the same check.
     var opened = null
@@ -229,6 +266,175 @@ ShellRoot {
       check("opening the panel takes a reading", service.level, 96)
       opened.destroy()
     })
+
+    // The time left, in the real panel on the real service.
+    const timeLeft = (name, values, expected) => step(() => { battery(values); service.refresh() }, () => check(name, shownIn(panel, "timeLeft"), expected))
+    step(() => { panel = openPanel() }, () => {})
+    timeLeft("on battery, the panel shows the time left", { state: 2, onBattery: true, secondsLeft: 12345 }, "Time left: 3 h 26 min")
+    timeLeft("minutes round up to a whole hour", { state: 2, onBattery: true, secondsLeft: 7199 }, "Time left: 2 h 0 min")
+    timeLeft("less than an hour is shown in minutes", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
+    timeLeft("the last seconds are not shown as zero", { state: 2, onBattery: true, secondsLeft: 20 }, "Time left: 1 min")
+    timeLeft("without an estimate, as just after unplugging, no time is shown", { state: 2, onBattery: true, secondsLeft: 0 }, null)
+    timeLeft("with the charger in, no time is shown", { state: 1, secondsLeft: 12345 }, null)
+    timeLeft("a time left before a failed reading", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("after a failed reading, no time is shown", shownIn(panel, "timeLeft"), null))
+    timeLeft("and it is back with the next good one", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
+    step(() => {}, () => { panel.destroy() })
+
+    // The button that charges to 100% once. tests/battery.test.sh checks that
+    // the presses here are all that ever changed the charge limit.
+    const once = "Charge to 100% once", stop = "Stop at the limit", working = "Changing…"
+    const leftOff = "Could not change the charge limit. It is off, so the battery will charge to 100%."
+    step(() => { panel = openPanel() }, () => {})
+    ;[
+      ["on", false, once], ["once", false, stop], ["off", false, null],
+      ["on", true, null], ["once", true, null], ["off", true, null]
+    ].forEach(([limit, onBattery, expected]) => step(() => { battery({ state: onBattery ? 2 : 5, limit: limit, onBattery: onBattery }); service.refresh() }, () =>
+      check("the button with the limit " + limit + (onBattery ? ", on battery" : ", charger in"), shownIn(panel, "limitButton"), expected)))
+    step(() => { service.changeLimit() }, () => check("nothing is changed while the button is not offered", changes(), ""), changed)
+
+    step(() => { battery({ state: 5, limit: "on" }); service.refresh() }, () => {})
+    step(() => {
+      press()
+      check("a press shows at once that it is working", shownIn(panel, "limitButton"), working)
+    }, () => {
+      check("a press charges to 100% once", changes(), "once")
+      check("a reading follows it, and the button then stops the charge", [service.limit, shownIn(panel, "limitButton")], ["once", stop])
+    }, changed)
+    step(() => {
+      toButton()
+      check("the keys reach the button above the ranges", contentOf(panel).cursor, "limit")
+      pressEnter()
+      check("a press by keyboard shows at once that it is working", shownIn(panel, "limitButton"), working)
+    }, () => {
+      check("a second press, by keyboard, puts the limit back", changes(), "once on")
+      check("the button then offers it again", shownIn(panel, "limitButton"), once)
+    }, changed)
+    step(() => pressEnter(), () => {
+      check("a key still held after the change does not press again", changes(), "once on")
+      toButton()
+      check("the arrow keys bring the cursor back to the button", contentOf(panel).cursor, "limit")
+    }, changed)
+
+    // Pressed again while the first press is still working. Omarchy's command
+    // turns the limit off before it notes the once, so a reading can see it off.
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press(); press(); toButton(); pressEnter() }, () => {}, hung)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {
+      check("a reading in the middle does not end the press", [service.limit, shownIn(panel, "limitButton")], ["off", working])
+      press()
+      toButton()
+      pressEnter()
+    })
+    step(() => write(hangFile, ""), () => {
+      check("presses during another one are ignored", changes(), "once on once")
+      check("the press ends with the once active", shownIn(panel, "limitButton"), stop)
+    }, changed)
+
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("nothing is wrong yet", shownIn(panel, "limitError"), null))
+    step(() => { write(hangFile, "limit-fails"); press() }, () => {
+      check("a failed press is said in the panel", shownIn(panel, "limitError"), "Could not change the charge limit.")
+      check("the button is offered again after it", shownIn(panel, "limitButton"), once)
+    }, changed)
+    step(() => { write(hangFile, ""); press() }, () => {
+      check("the next press clears the error", shownIn(panel, "limitError"), null)
+      check("a failed press is not repeated by itself", changes(), "once on once once once")
+    }, changed)
+
+    // Started or ended elsewhere, as by omarchy-battery-limit in a terminal.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("a once ended elsewhere is noticed", shownIn(panel, "limitButton"), once))
+    step(() => { battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere is noticed", shownIn(panel, "limitButton"), stop))
+    step(press, () => check("a once started elsewhere can be stopped", changes(), "once on once once once on"), changed)
+
+    // After a failed reading, nobody knows whether it would do something.
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("after a failed reading, there is no button", shownIn(panel, "limitButton"), null))
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("and it is back with the next good one", shownIn(panel, "limitButton"), once))
+
+    // Everything else there is to do in the panel, while a press would change the limit.
+    step(() => {
+      toButton()
+      contentOf(panel).closeRequested()
+      check("the panel closes", panel.opened, false)
+      panel.open()
+      pressEnter()
+    }, () => {
+      check("a panel opened again has no cursor, so Enter does nothing", [contentOf(panel).cursor, changes()], ["", "once on once once once on"])
+    }, changed)
+    step(() => {
+      toButton()
+      contentOf(panel).tabRequested(1)
+      contentOf(panel).tabRequested(-1)
+      named("limitButton", contentOf(panel)).hovered(true)
+      named("limitButton", contentOf(panel)).hovered(false)
+      write(hangFile, "history")
+      contentOf(panel).history.timeLimit = 0.1
+      contentOf(panel).history.read()
+    }, () => {
+      write(hangFile, "")
+      check("moving on with Tab, pointing at the button and a failed history change nothing", [service.canChangeLimit, changes()], [true, "once on once once once on"])
+    }, () => contentOf(panel).history.failed && changed())
+
+    // Unplugged with the keys on the button.
+    step(() => { toButton(); battery({ limit: "on", onBattery: true }); service.refresh() }, () => {
+      check("the keys leave the button when it goes", contentOf(panel).cursor, "range")
+      contentOf(panel).moveRequested(0, -1)
+      check("the keys do not reach a hidden button", contentOf(panel).cursor, "range")
+      panel.destroy()
+    })
+
+    // A press that hangs. Its time limit is shortened to keep this quick.
+    step(() => { battery({ limit: "on" }); restart({ changeTimeLimit: 0.3 }) }, () => { panel = openPanel() })
+    step(() => { write(hangFile, "limit"); press() }, () => {
+      check("a press that hangs is stopped and said", [changes(), shownIn(panel, "limitError")], ["once on once once once on once", "Could not change the charge limit."])
+      check("the button is offered again after a hang", shownIn(panel, "limitButton"), once)
+    }, changed)
+    step(() => write(hangFile, ""), () => {
+      panel.close()
+      panel.open()
+      check("an error that was seen is gone when the panel opens again", shownIn(panel, "limitError"), null)
+    })
+
+    // Stopped halfway, a press leaves the limit off. The reading after it fails too.
+    const before = "once on once once once on once "
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => { write(limitFile, "off"); write(readingFile, "garbage\n") }, () => {
+      check("the reading after the stopped press failed", service.readFailed, true)
+      check("the button is there to put back a limit that may be off", shownIn(panel, "limitButton"), stop)
+    }, changed)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {
+      check("a limit left off by our press can be put back", shownIn(panel, "limitButton"), stop)
+      check("the error says what a limit left off means", shownIn(panel, "limitError"), leftOff)
+    })
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("the button stays through a failed reading", [service.readFailed, shownIn(panel, "limitButton")], [true, stop]))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {})
+    step(() => { write(hangFile, ""); panel.close(); panel.open() }, () => {
+      check("also after closing the panel", [shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [null, stop])
+    })
+    step(() => { battery({ limit: "off", state: 2, onBattery: true }); service.refresh() }, () => check("but not on battery", shownIn(panel, "limitButton"), null))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and again with the charger in", shownIn(panel, "limitButton"), stop))
+    step(() => { write(hangFile, "limit-fails"); press() }, () => {
+      check("putting it back can fail, and is offered again", [changes(), shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [before + "once on", leftOff, stop])
+    }, changed)
+    step(() => { write(hangFile, ""); press() }, () => {
+      check("a press puts the limit back", [changes(), service.limit, shownIn(panel, "limitButton")], [before + "once on on", "on", once])
+    }, changed)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("a limit then turned off elsewhere shows no button", shownIn(panel, "limitButton"), null))
+
+    // Left off again, and put back elsewhere.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => {})
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => write(limitFile, "off"), () => check("a limit left off is offered at once", shownIn(panel, "limitButton"), stop), changed)
+    step(() => { write(hangFile, ""); battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere ends that", shownIn(panel, "limitButton"), stop))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and off after it is the user's own", shownIn(panel, "limitButton"), null))
+
+    // A reading that saw the limit on, before the press left it off, and ends after it.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => {})
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => { write(hungFile, ""); write(hangFile, "limit status"); service.refresh() }, () => {}, hung)
+    step(() => { write(limitFile, "off"); write(hangFile, "limit-fails status") }, () => {}, () => service.change === "reading")
+    step(() => write(hangFile, ""), () => {
+      check("a reading from before the press failed does not hide that the limit is off", [service.limit, shownIn(panel, "limitButton")], ["off", stop])
+    }, changed)
+    step(() => {}, () => { panel.destroy() })
 
     // A reading that hangs. Its time limit is shortened to keep this quick.
     step(() => { write(hangFile, "read"); battery({ level: 97 }); restart({ timeLimit: 0.5 }) }, () => {
@@ -264,18 +470,20 @@ ShellRoot {
 
     // The checks above rely on this: with a gap, they would run before the reading.
     step(() => {
-      battery({ level: 72 })
+      battery({ level: 72, limit: "once" })
       service.refresh()
       check("a reading counts as busy from the moment it is asked for", service.busy(), true)
     }, () => {}, () => service.level === 72 && idle())
 
-    // Readings nobody asked for.
-    step(() => { battery({ level: 70 }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
+    // Readings nobody asked for, while the limit could be changed: that takes a press.
+    step(() => { battery({ level: 70, limit: "once" }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
     step(() => restart({ readingInterval: 100 }), () => {})
-    step(() => battery({ level: 71 }), () => check("a reading is taken every interval", service.level, 71), () => service.level === 71)
+    step(() => battery({ level: 71, limit: "on" }), () => check("a reading is taken every interval", service.level, 71), () => service.level === 71)
+    step(() => battery({ level: 75, limit: "on" }), () => {}, () => service.level === 75)
     step(() => restart(), () => {
       check("a reading ends within the reading interval",
         1000 * service.timeLimit < service.readingInterval && service.readingInterval === 30000, true)
+      check("a press is stopped after 10 seconds", service.changeTimeLimit, 10)
     })
 
     // History, with the clock set by hand.
@@ -372,32 +580,22 @@ ShellRoot {
       const filled = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
       const steps = expected => [].concat(...levels.map((edges, step) => edges.map(level => expected(step, level) + " " + level + "%")))
       const shown = status => [].concat(...levels).map(level => bar(status, level))
-      check("on battery, the bar fills a battery in ten steps, and warns when low", shown("battery"),
-        steps((step, level) => filled[step] + (level <= 10 ? " 󱈸" : "")))
-      check("charging shows the level and a bolt, and no warning", shown("charging"), steps(step => filled[step] + " 󱐋"))
-      check("held shows the level and a padlock", shown("held"), steps(step => filled[step] + " 󰌾"))
-      check("not charging shows the level and a plug", shown("idle"), steps(step => filled[step] + " 󰚥"))
-      check("full shows the level and a tick", shown("full"), steps(step => filled[step] + " 󰄬"))
-      check("the warning ends at 11%", [bar("battery", 10), bar("battery", 11)], ["󰁻 󱈸 10%", "󰁻 11%"])
-      check("the icon goes by the percentage shown", [bar("battery", 10.4), bar("battery", 10.5), bar("battery", 79.6)], ["󰁻 󱈸 10%", "󰁻 11%", "󰂂 80%"])
+      check("charging shows the level and a bolt", shown("charging"), steps(step => filled[step] + " 󱐋"))
+      for (const status of ["battery", "held", "idle", "full"])
+        check("the bar shows only the level, in ten steps, when the state is " + status, shown(status), steps(step => filled[step]))
+      check("the icon goes by the percentage shown", [bar("battery", 9.4), bar("battery", 9.5), bar("battery", 79.6)], ["󰁺 9%", "󰁻 10%", "󰂂 80%"])
 
-      const alike = []
-      for (let level = 0; level <= 100; level++) {
-        const looks = ["battery", "charging", "held", "full", "idle"].map(status => bar(status, level))
-        if (new Set(looks).size !== looks.length) alike.push(level)
-      }
-      check("no two states look the same at any level", alike, [])
       const unknown = widget({ ready: false })
       check("before the first reading the bar shows only an unknown battery", drawn(unknown.children[0]), ["󰂑"])
-      const upright = widget({ status: "held", level: 80 }, sideBar)
-      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󰌾", "80"])
+      const upright = widget({ status: "charging", level: 80 }, sideBar)
+      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󱐋", "80"])
       const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
       check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
 
-      const lying = widget({ status: "held", level: 100 }, topBar)
+      const lying = widget({ status: "charging", level: 100 }, topBar)
       const row = Array.from(lying.children[0].children).find(child => child.columns !== undefined)
       check("a horizontal bar gives it the width of all it shows", [row.width > Commons.Style.bar.iconSlot, lying.implicitWidth > row.width], [true, true])
-      const colors = failed => drawnItems(widget({ status: "held", readFailed: failed }, topBar).children[0]).map(shown => String(shown.color))
+      const colors = failed => drawnItems(widget({ status: "charging", readFailed: failed }, topBar).children[0]).map(shown => String(shown.color))
       check("a failed reading turns all of it the urgent colour", colors(true), ["#ff0000", "#ff0000", "#ff0000"])
       check("a good reading has the bar's own colour", colors(false), ["#ffffff", "#ffffff", "#ffffff"])
 

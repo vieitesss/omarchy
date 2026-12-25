@@ -30,12 +30,6 @@ BarWidget {
   // Glyphs for a level below 10%, below 20% and so on, as in Omarchy's own widget.
   readonly property var filled: ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
   readonly property string icon: ready ? filled[Math.min(9, Math.floor(level / 10))] : "󰂑"
-  // Drawn small beside the battery, so that it stays the same in every state.
-  readonly property string mark: {
-    if (!ready) return ""
-    if (service.status === "battery") return level <= 10 ? "󱈸" : ""
-    return ({ charging: "󱐋", held: "󰌾", idle: "󰚥", full: "󰄬" })[service.status] || ""
-  }
 
   function open() { opened = true }
   function close() { opened = false }
@@ -46,7 +40,12 @@ BarWidget {
   }
   function switchPanel(direction) { if (bar) bar.switchPanelFrom(root, direction) }
 
-  onOpenedChanged: if (opened && service) service.refresh()
+  onOpenedChanged: {
+    if (!service) return
+    if (opened) service.refresh()
+    // Seen, so it is gone the next time. One that comes while closed is kept.
+    else service.changeFailed = false
+  }
 
   // The shell can start the service after the widget, and says nothing when it does.
   Timer {
@@ -86,7 +85,7 @@ BarWidget {
       Row {
         spacing: Style.space(2)
         Glyph { text: root.icon; size: Style.bar.iconSize }
-        Glyph { visible: root.mark !== ""; text: root.mark; size: Style.bar.iconSize * 0.7 }
+        Glyph { visible: root.ready && root.service.status === "charging"; text: "󱐋"; size: Style.bar.iconSize * 0.7 }
       }
       // As high as the bar, to write the number on the line of its other labels.
       Item {

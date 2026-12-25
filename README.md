@@ -61,7 +61,8 @@ replace anything that is not a link into this repo.
 
 ## Battery history
 
-`vieitesss.battery` only reads the battery; the 80% charge limit is Omarchy's.
+`vieitesss.battery` reads the battery, and changes charging only when you press
+[its button](#charge-to-100-once). The 80% charge limit is Omarchy's.
 
 While the shell runs, `vieitesss.battery` saves one sample a minute under
 `${XDG_STATE_HOME:-~/.local/state}/vieitesss.battery/history/`. The current
@@ -95,21 +96,37 @@ samples.
 ### Bar icon
 
 The bar shows a battery filled to the level, in ten steps, with the percentage
-beside it. A small mark next to the battery tells the state:
-
-| Mark | State |
-| --- | --- |
-| None | On battery |
-| `!` | On battery, at 10% or less |
-| Bolt | Charging |
-| Padlock | Held at Omarchy's charge limit |
-| Plug | Plugged in, not charging |
-| Tick | Full |
-| `?` inside the battery | Not read yet |
+beside it, and a small bolt while it charges. Before the first reading the
+battery has a `?` inside. The tooltip and the panel name the state: on battery,
+charging, held at the limit, full or not charging.
 
 The icons come from the bar's font, which has to be a Nerd Font, version 3 or
 later. `tests/battery.test.sh <folder>` also saves a picture of all of them; it
 needs ImageMagick.
+
+### Charge to 100% once
+
+With the charger in and Omarchy's charge limit on, the battery panel has a
+button, "Charge to 100% once". It runs `omarchy-battery-limit once`. While that
+lasts, the button reads "Stop at the limit" and runs `omarchy-battery-limit on`,
+also when the charge to 100% was started elsewhere. Omarchy puts the limit back
+by itself at 100% or when you unplug.
+
+The panel says so if the command fails or takes more than 10 seconds. If that
+leaves the limit off, the panel says that too, and the button stays and reads
+"Stop at the limit", to put it back. After a restart of the shell it is gone;
+run `omarchy-battery-limit on`. If you restart the shell while the button says
+"Changing…", check the limit with `omarchy-battery-limit status`.
+
+There is no button with a limit you turned off yourself, nor while the battery
+cannot be read, unless a failed press may have left the limit off.
+
+### Time left
+
+On battery, the panel shows UPower's estimate of the time left. UPower has none
+just after unplugging, and then nothing is shown. Nor is it shown while charging,
+because UPower counts to 100% and not to the limit, nor while the battery cannot
+be read.
 
 ### Charts
 
@@ -126,9 +143,11 @@ last day, week (7 days), month (30 days) or everything.
   and running on battery, Power gives the mean of each.
 - With too few samples for a range, the panel says so and draws nothing.
 
-By keyboard, the arrows or `h` `j` `k` `l` move between the ranges and the
-charts, and along the charts; `Enter` picks a range, `Tab` goes to the next
-panel and `Esc` closes.
+By keyboard, the arrows or `h` `j` `k` `l` move between the charge button, the
+ranges and the charts, and along the charts; `Enter` presses the button or picks
+a range, `Tab` goes to the next panel and `Esc` closes.
+A press takes the cursor off the button, so that a held key presses once; the
+arrows bring it back.
 
 `thin.sh` reads the files, only while the panel is open and for at most 5
 seconds. It leaves out damaged lines, and reads a sample that is in both files

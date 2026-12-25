@@ -34,23 +34,40 @@ PanelKeyCatcher {
   readonly property var pointedRow: charted && pointed >= 0 ? shown.rows.find(row => row.slot === pointed) || null : null
   onShownChanged: if (shown === null || pointed >= shown.slots) pointed = -1
 
-  // The keyboard cursor: on a range or on the charts.
+  readonly property bool changing: service !== null && service.changing
+  readonly property bool limitOffered: service !== null && (service.canChangeLimit || changing)
+  onLimitOfferedChanged: if (!limitOffered && cursor === "limit") moveTo("range")
+
+  // The keyboard cursor: on the charge limit's button, on a range or on the charts.
+  // Nowhere until an arrow key is pressed, and again once the panel closes.
   property string cursor: ""
   property int rangeCursor: 0
 
   implicitHeight: column.implicitHeight
 
+  // The panel stays loaded while it is closed.
+  readonly property bool opened: widget.opened
+  onOpenedChanged: if (!opened) moveTo("")
+
   onMoveRequested: (dx, dy) => {
     if (cursor === "") return moveTo("range")
     if (dy !== 0) {
-      moveTo(dy > 0 && charted ? "charts" : "range")
+      const stops = [limitOffered ? "limit" : "", "range", charted ? "charts" : ""].filter(stop => stop !== "")
+      moveTo(stops[Math.max(0, Math.min(stops.length - 1, stops.indexOf(cursor) + dy))])
     } else if (cursor === "range") {
       rangeCursor = Math.max(0, Math.min(ranges.length - 1, rangeCursor + dx))
     } else if (cursor === "charts") {
       pointed = Math.max(0, Math.min(shown.slots - 1, pointed + dx * Math.ceil(shown.slots / 96)))
     }
   }
-  onActivateRequested: if (cursor === "range") reader.range = ranges[rangeCursor]
+  onActivateRequested: {
+    if (cursor === "range") reader.range = ranges[rangeCursor]
+    else if (cursor === "limit") {
+      // A held key asks again and again, and must press only once.
+      moveTo("")
+      service.changeLimit()
+    }
+  }
   onCloseRequested: widget.close()
   onTabRequested: direction => widget.switchPanel(direction)
 
@@ -62,6 +79,11 @@ PanelKeyCatcher {
   }
 
   function percent(value, decimals) { return Commons.I18n.formatNumber(value, decimals || 0) + "%" }
+  function duration(seconds) {
+    const minutes = Math.max(1, Math.round(seconds / 60))
+    const rest = Commons.I18n.formatNumber(minutes % 60)
+    return minutes < 60 ? strings.t("minutes").arg(rest) : strings.t("hoursMinutes").arg(Commons.I18n.formatNumber(Math.floor(minutes / 60))).arg(rest)
+  }
   function watts(value) { return Commons.I18n.formatNumber(value, 1) + " W" }
 
   // A chart's value: at the time pointed at, or else now.
@@ -114,10 +136,47 @@ PanelKeyCatcher {
     width: parent.width
     spacing: Style.spacing.xxl
 
+    Item {
+      width: parent.width
+      // Always as high as with the button, so that nothing jumps when it comes or goes.
+      implicitHeight: Math.max(title.implicitHeight, limitButton.implicitHeight)
+
+      Words {
+        id: title
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.widget.statusText || strings.t("title")
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      Words {
+        objectName: "timeLeft"
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.widget.ready && !root.service.readFailed && root.service.status === "battery" && root.service.secondsLeft > 0
+        horizontalAlignment: Text.AlignRight
+        text: visible ? strings.t("timeLeft").arg(root.duration(root.service.secondsLeft)) : ""
+      }
+      Button {
+        id: limitButton
+        objectName: "limitButton"
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.limitOffered
+        enabled: !root.changing
+        opacity: enabled ? 1 : 0.6
+        bordered: true
+        hasCursor: root.cursor === "limit"
+        foreground: Commons.Color.popups.text
+        text: root.changing ? strings.t("limitChanging")
+          : strings.t(root.service !== null && root.service.nextLimit === "on" ? "limitStop" : "limitOnce")
+        onClicked: root.service.changeLimit()
+      }
+    }
+
     Words {
-      text: root.widget.statusText || strings.t("title")
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
+      objectName: "limitError"
+      visible: root.service !== null && root.service.changeFailed
+      text: strings.t(root.service !== null && root.service.leftOff && root.service.limit === "off" ? "limitLeftOff" : "limitFailed")
+      color: Commons.Color.urgent
     }
 
     Words {
