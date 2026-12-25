@@ -103,7 +103,8 @@ last day, week (7 days), month (30 days) or everything.
   Level has the same colours, and is shaded down to the axis while charging.
 - Each point stands for a slot of time. The strong colour is its mean, and the
   light one reaches its lowest and highest values, so short peaks still show.
-- Point at a chart to read all four at that time.
+- Point at a chart to read all four at that time. Where a slot has both charging
+  and running on battery, Power gives the mean of each.
 - With too few samples for a range, the panel says so and draws nothing.
 
 By keyboard, the arrows or `h` `j` `k` `l` move between the ranges and the

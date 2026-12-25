@@ -74,6 +74,9 @@ PanelKeyCatcher {
     return low === high ? high : low + " – " + high
   }
   function powerAt(row) {
+    // Without the peaks, which would not fit twice.
+    if (row.power[0] && row.power[1])
+      return strings.t("doing.charging") + " " + watts(row.power[0].mean) + " · " + strings.t("doing.battery") + " " + watts(row.power[1].mean)
     const power = row.power[row.doing - 1]
     if (!power) return "–"
     const mean = watts(power.mean), high = watts(power.high)
