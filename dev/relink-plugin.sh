@@ -48,11 +48,29 @@ relink() {
 relink
 [ "$once" -eq 1 ] && exit 0
 
-exec 3< <(exec inotifywait -mqr -e close_write,create,delete,move -- "$source_path")
+# Watches the parent folder, so a plugin folder that is deleted and recreated is
+# still watched.
+plugins_dir=$(dirname "$source_path")
+exec 3< <(exec inotifywait -mqr --format '%e %w%f' \
+    -e close_write,create,delete,move,delete_self,move_self -- "$plugins_dir")
 trap 'kill "$!" 2>/dev/null || true' EXIT
 
 # Saving one file fires several events; wait for a quiet moment, then relink once.
-while read -r _ <&3; do
-    while read -r -t 0.2 _ <&3; do :; done
-    relink
+while read -r events path <&3; do
+    changed=0
+    while :; do
+        case "$events $path" in
+            *_SELF*" $plugins_dir/")
+                echo "ERROR: $plugins_dir was removed" >&2
+                exit 1
+                ;;
+            *" $source_path" | *" $source_path/"*) changed=1 ;;
+        esac
+        read -r -t 0.2 events path <&3 || break
+    done
+    if [ "$changed" -eq 1 ] && [ -f "$source_path/manifest.json" ]; then
+        relink
+    fi
 done
+echo "ERROR: inotifywait stopped" >&2
+exit 1

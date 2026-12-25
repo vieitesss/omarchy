@@ -106,11 +106,12 @@ check "relinks on a save in the recreated folder" relinks_on_save "$(relinked)"
 
 exits_with_error() {
     wait_until eval '! kill -0 "$watch_pid" 2>/dev/null' || return 1
-    ! wait "$watch_pid"
+    local pid=$watch_pid
+    watch_pid=
+    ! wait "$pid"
 }
 rm -r -- "$fixture/omarchy/plugins"
 check "exits with an error when it can no longer watch" exits_with_error
-watch_pid=
 cp -r -- "$repo_root/omarchy/plugins" "$fixture/omarchy/"
 
 new_home no-inotifywait
