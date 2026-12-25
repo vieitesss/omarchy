@@ -367,20 +367,19 @@ ShellRoot {
     })
     step(() => {}, () => {
       // Both edges of each of the ten steps. The glyphs are Omarchy's own, from
-      // batteryIcon() in its Model.js, apart from the warning.
+      // batteryIcon() in its Model.js.
       const levels = [[0, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [80, 89], [90, 100]]
       const filled = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
-      const charging = ["󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
       const steps = expected => [].concat(...levels.map((edges, step) => edges.map(level => expected(step, level) + " " + level + "%")))
       const shown = status => [].concat(...levels).map(level => bar(status, level))
       check("on battery, the bar fills a battery in ten steps, and warns when low", shown("battery"),
-        steps((step, level) => level <= 10 ? "󰂃" : filled[step]))
-      check("charging has a glyph for each step, and no warning", shown("charging"), steps(step => charging[step]))
+        steps((step, level) => filled[step] + (level <= 10 ? " 󱈸" : "")))
+      check("charging shows the level and a bolt, and no warning", shown("charging"), steps(step => filled[step] + " 󱐋"))
       check("held shows the level and a padlock", shown("held"), steps(step => filled[step] + " 󰌾"))
       check("not charging shows the level and a plug", shown("idle"), steps(step => filled[step] + " 󰚥"))
       check("full shows the level and a tick", shown("full"), steps(step => filled[step] + " 󰄬"))
-      check("the warning ends at 11%", [bar("battery", 10), bar("battery", 11)], ["󰂃 10%", "󰁻 11%"])
-      check("the icon goes by the percentage shown", [bar("battery", 10.4), bar("battery", 10.5), bar("battery", 79.6)], ["󰂃 10%", "󰁻 11%", "󰂂 80%"])
+      check("the warning ends at 11%", [bar("battery", 10), bar("battery", 11)], ["󰁻 󱈸 10%", "󰁻 11%"])
+      check("the icon goes by the percentage shown", [bar("battery", 10.4), bar("battery", 10.5), bar("battery", 79.6)], ["󰁻 󱈸 10%", "󰁻 11%", "󰂂 80%"])
 
       const alike = []
       for (let level = 0; level <= 100; level++) {

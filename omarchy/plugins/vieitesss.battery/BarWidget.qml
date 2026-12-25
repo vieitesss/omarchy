@@ -29,14 +29,13 @@ BarWidget {
   readonly property int level: ready ? Math.round(service.level) : 0
   // Glyphs for a level below 10%, below 20% and so on, as in Omarchy's own widget.
   readonly property var filled: ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
-  readonly property var charging: ["󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
-  readonly property string icon: {
-    if (!ready) return "󰂑"
-    if (service.status === "battery" && level <= 10) return "󰂃"
-    return (service.status === "charging" ? charging : filled)[Math.min(9, Math.floor(level / 10))]
+  readonly property string icon: ready ? filled[Math.min(9, Math.floor(level / 10))] : "󰂑"
+  // Drawn small beside the battery, so that it stays the same in every state.
+  readonly property string mark: {
+    if (!ready) return ""
+    if (service.status === "battery") return level <= 10 ? "󱈸" : ""
+    return ({ charging: "󱐋", held: "󰌾", idle: "󰚥", full: "󰄬" })[service.status] || ""
   }
-  // Drawn small beside the battery, for the states that have no glyph for each level.
-  readonly property string mark: ready ? ({ held: "󰌾", idle: "󰚥", full: "󰄬" })[service.status] || "" : ""
 
   function open() { opened = true }
   function close() { opened = false }

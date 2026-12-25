@@ -95,17 +95,17 @@ samples.
 ### Bar icon
 
 The bar shows a battery filled to the level, in ten steps, with the percentage
-beside it. What is added to it tells the state:
+beside it. A small mark next to the battery tells the state:
 
-| Icon | State |
+| Mark | State |
 | --- | --- |
-| Battery alone | On battery |
-| `!` inside | On battery, at 10% or less |
+| None | On battery |
+| `!` | On battery, at 10% or less |
 | Bolt | Charging |
 | Padlock | Held at Omarchy's charge limit |
 | Plug | Plugged in, not charging |
 | Tick | Full |
-| `?` inside | Not read yet |
+| `?` inside the battery | Not read yet |
 
 The icons come from the bar's font, which has to be a Nerd Font, version 3 or
 later. `tests/battery.test.sh <folder>` also saves a picture of all of them; it
