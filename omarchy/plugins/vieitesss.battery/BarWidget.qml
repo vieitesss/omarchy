@@ -89,14 +89,25 @@ BarWidget {
         Glyph { text: root.icon; size: Style.bar.iconSize }
         Glyph { visible: root.mark !== ""; text: root.mark; size: Style.bar.iconSize * 0.7 }
       }
-      Text {
+      // As high as the bar, to write the number on the line of its other labels.
+      Item {
         visible: root.ready
-        textFormat: Text.PlainText
-        text: Commons.I18n.formatNumber(root.level) + (root.vertical ? "" : "%")
-        color: button.ink
-        font.family: button.fontFamily
-        font.pixelSize: button.fontSize
-        renderType: Text.NativeRendering
+        width: number.implicitWidth
+        height: root.vertical ? number.implicitHeight : button.height
+        Text {
+          id: number
+          anchors.centerIn: parent
+          // Centres the digits, not their line box, as WidgetButton does in its own label.
+          anchors.verticalCenterOffset: root.vertical ? 0
+            : (metrics.descent - metrics.ascent + metrics.tightBoundingRect("0").height) / 2
+          textFormat: Text.PlainText
+          text: Commons.I18n.formatNumber(root.level) + (root.vertical ? "" : "%")
+          color: button.ink
+          font.family: button.fontFamily
+          font.pixelSize: button.fontSize
+          renderType: Text.NativeRendering
+        }
+        FontMetrics { id: metrics; font: number.font }
       }
     }
   }
