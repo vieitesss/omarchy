@@ -497,32 +497,22 @@ ShellRoot {
       const filled = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
       const steps = expected => [].concat(...levels.map((edges, step) => edges.map(level => expected(step, level) + " " + level + "%")))
       const shown = status => [].concat(...levels).map(level => bar(status, level))
-      check("on battery, the bar fills a battery in ten steps, and warns when low", shown("battery"),
-        steps((step, level) => filled[step] + (level <= 10 ? " 󱈸" : "")))
-      check("charging shows the level and a bolt, and no warning", shown("charging"), steps(step => filled[step] + " 󱐋"))
-      check("held shows the level and a padlock", shown("held"), steps(step => filled[step] + " 󰌾"))
-      check("not charging shows the level and a plug", shown("idle"), steps(step => filled[step] + " 󰚥"))
-      check("full shows the level and a tick", shown("full"), steps(step => filled[step] + " 󰄬"))
-      check("the warning ends at 11%", [bar("battery", 10), bar("battery", 11)], ["󰁻 󱈸 10%", "󰁻 11%"])
-      check("the icon goes by the percentage shown", [bar("battery", 10.4), bar("battery", 10.5), bar("battery", 79.6)], ["󰁻 󱈸 10%", "󰁻 11%", "󰂂 80%"])
+      check("charging shows the level and a bolt", shown("charging"), steps(step => filled[step] + " 󱐋"))
+      for (const status of ["battery", "held", "idle", "full"])
+        check("the bar shows only the level, in ten steps, when the state is " + status, shown(status), steps(step => filled[step]))
+      check("the icon goes by the percentage shown", [bar("battery", 9.4), bar("battery", 9.5), bar("battery", 79.6)], ["󰁺 9%", "󰁻 10%", "󰂂 80%"])
 
-      const alike = []
-      for (let level = 0; level <= 100; level++) {
-        const looks = ["battery", "charging", "held", "full", "idle"].map(status => bar(status, level))
-        if (new Set(looks).size !== looks.length) alike.push(level)
-      }
-      check("no two states look the same at any level", alike, [])
       const unknown = widget({ ready: false })
       check("before the first reading the bar shows only an unknown battery", drawn(unknown.children[0]), ["󰂑"])
-      const upright = widget({ status: "held", level: 80 }, sideBar)
-      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󰌾", "80"])
+      const upright = widget({ status: "charging", level: 80 }, sideBar)
+      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󱐋", "80"])
       const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
       check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
 
-      const lying = widget({ status: "held", level: 100 }, topBar)
+      const lying = widget({ status: "charging", level: 100 }, topBar)
       const row = Array.from(lying.children[0].children).find(child => child.columns !== undefined)
       check("a horizontal bar gives it the width of all it shows", [row.width > Commons.Style.bar.iconSlot, lying.implicitWidth > row.width], [true, true])
-      const colors = failed => drawnItems(widget({ status: "held", readFailed: failed }, topBar).children[0]).map(shown => String(shown.color))
+      const colors = failed => drawnItems(widget({ status: "charging", readFailed: failed }, topBar).children[0]).map(shown => String(shown.color))
       check("a failed reading turns all of it the urgent colour", colors(true), ["#ff0000", "#ff0000", "#ff0000"])
       check("a good reading has the bar's own colour", colors(false), ["#ffffff", "#ffffff", "#ffffff"])
 
