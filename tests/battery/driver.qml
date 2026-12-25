@@ -75,7 +75,31 @@ ShellRoot {
       readFailed: false, recordingSince: 0, recordFailed: false, refresh: () => {}
     }, values))
   }
-  function barText(status) { return widget({ status: status }).children[0].text }
+  // What the bar shows, in order: the glyphs, then the percentage. Glyphs are
+  // measured by an OpticalGlyph, which holds a Text of its own.
+  function drawn(item) {
+    if (!item.visible) return []
+    if (item.text !== undefined && (item.paintedSize !== undefined || item.font !== undefined)) return [item.text]
+    return Array.from(item.children).reduce((all, child) => all.concat(drawn(child)), [])
+  }
+  function bar(status, level) {
+    const shown = widget({ status: status, level: level })
+    const texts = drawn(shown.children[0])
+    shown.destroy()
+    return texts.filter(text => text !== "").join(" ")
+  }
+
+  // What the widget needs of a bar on the left or right edge.
+  QtObject {
+    id: sideBar
+    property bool vertical: true
+    property int barSize: 28
+    property string fontFamily: "monospace"
+    property color barForeground: "white"
+    property color urgent: "red"
+    property var shell: null
+    function hideTooltip(item) {}
+  }
 
   function idle() { return service.ready && !service.busy() }
 
@@ -311,7 +335,38 @@ ShellRoot {
     step(() => restart(), () => {})
 
     step(() => {}, () => {
-      check("the bar tells not charging from on battery", barText("idle") !== barText("battery"), true)
+      // Both edges of each of the ten steps. The glyphs are Omarchy's own, from
+      // batteryIcon() in its Model.js, apart from the warning.
+      const levels = [[0, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [80, 89], [90, 100]]
+      const filled = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
+      const charging = ["󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
+      const steps = expected => [].concat(...levels.map((edges, step) => edges.map(level => expected(step, level) + " " + level + "%")))
+      const shown = status => [].concat(...levels).map(level => bar(status, level))
+      check("on battery, the bar fills a battery in ten steps, and warns when low", shown("battery"),
+        steps((step, level) => level <= 10 ? "󰂃" : filled[step]))
+      check("charging has a glyph for each step, and no warning", shown("charging"), steps(step => charging[step]))
+      check("held shows the level and a padlock", shown("held"), steps(step => filled[step] + " 󰌾"))
+      check("not charging shows the level and a plug", shown("idle"), steps(step => filled[step] + " 󰚥"))
+      check("full shows the level and a tick", shown("full"), steps(step => filled[step] + " 󰄬"))
+      check("the warning ends at 11%", [bar("battery", 10), bar("battery", 11)], ["󰂃 10%", "󰁻 11%"])
+      check("the icon goes by the percentage shown", [bar("battery", 10.4), bar("battery", 10.5), bar("battery", 79.6)], ["󰂃 10%", "󰁻 11%", "󰂂 80%"])
+
+      const alike = []
+      for (let level = 0; level <= 100; level++) {
+        const looks = ["battery", "charging", "held", "full", "idle"].map(status => bar(status, level))
+        if (new Set(looks).size !== looks.length) alike.push(level)
+      }
+      check("no two states look the same at any level", alike, [])
+      const unknown = widget({ ready: false })
+      check("before the first reading the bar shows only an unknown battery", drawn(unknown.children[0]).filter(text => text !== ""), ["󰂑"])
+      const upright = widget({ status: "held", level: 80 })
+      upright.bar = sideBar
+      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]).filter(text => text !== ""), ["󰂂", "󰌾", "80"])
+      const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
+      check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
+      check("the tooltip names the state", ["battery", "charging", "held", "full", "idle"].map(status => widget({ status: status }).children[0].tooltipText),
+        ["80% · On battery", "80% · Charging", "80% · Held", "80% · Full", "80% · Not charging"])
+
       check("the panel says the battery could not be read", widget({ readFailed: true }).errorText, "Could not read the battery")
       check("the panel says nothing when the readings work", widget({}).errorText, "")
       check("the panel says since when it records", widget({ recordingSince: new Date(2026, 0, 31, 12).getTime() }).historyText, "Recording history since 31 Jan 2026")

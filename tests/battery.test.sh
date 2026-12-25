@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests the battery plugin without the system bus: the bus address leads
 # nowhere and every command the plugin runs is a fake found first on PATH.
+# Give a folder to also save a picture of the bar widget there, in every state;
+# that needs ImageMagick.
 set -uo pipefail
 
 repo_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
@@ -104,9 +106,40 @@ if changes=$(grep -rnE 'battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_
 else
     echo "ok - no file of the plugin can change a charge setting"
 fi
+# Omarchy's default font. Other Nerd Fonts, from version 3, have the same glyphs.
+glyphs=$(grep -oP '[\x{F0000}-\x{FFFFD}]' "$repo_root/omarchy/plugins/vieitesss.battery/BarWidget.qml" | sort -u)
+missing=$(while read -r glyph; do
+    code=$(printf '%x' "'$glyph")
+    fc-list ":family=JetBrainsMono Nerd Font:charset=$code" family | grep -q . || echo "$code"
+done <<< "$glyphs")
+if [ -n "$glyphs" ] && [ -z "$missing" ]; then
+    echo "ok - every glyph of the bar widget is in JetBrainsMono Nerd Font"
+else
+    printf 'not ok - every glyph of the bar widget is in JetBrainsMono Nerd Font\n  missing: %s\n' "$missing"
+    failed=1
+fi
 if [ -e "$work_root/fake/unexpected" ]; then
     cat "$work_root/fake/unexpected" >&2
     failed=1
+fi
+
+# The top half is at bar size, and the bottom half the same pixels enlarged.
+if [ $# -gt 0 ]; then
+    cp -- "$repo_root/tests/battery/icons.qml" "$work_root/config/shell.qml"
+    for font in "JetBrainsMono Nerd Font" "Terminess Nerd Font Mono"; do
+        for theme in tokyo-night catppuccin-latte; do
+            home=$(mktemp -d "$work_root/XXXXXX")
+            mkdir -p "$home/.local/state/omarchy/current/theme"
+            cp -- "/usr/share/omarchy/themes/$theme/colors.toml" "$home/.local/state/omarchy/current/theme/"
+            env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u XDG_CONFIG_HOME HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
+                DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+                PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.battery" FONT="$font" PICTURE="$home/small.png" \
+                QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 60 quickshell -p "$work_root/config" --no-color > "$home/log" 2>&1
+            magick -background gray "$home/small.png" \( +clone -filter point -resize 300% \) -append "$work_root/$theme-${font%% *}.png" || { cat "$home/log" >&2; failed=1; }
+        done
+    done
+    magick \( "$work_root/tokyo-night-JetBrainsMono.png" "$work_root/catppuccin-latte-JetBrainsMono.png" -append \) \
+        \( "$work_root/tokyo-night-Terminess.png" "$work_root/catppuccin-latte-Terminess.png" -append \) +append "$1/battery-icons.png" || failed=1
 fi
 
 [ "$failed" -eq 0 ] && echo "battery tests passed"
