@@ -276,11 +276,15 @@ ShellRoot {
     timeLeft("the last seconds are not shown as zero", { state: 2, onBattery: true, secondsLeft: 20 }, "Time left: 1 min")
     timeLeft("without an estimate, as just after unplugging, no time is shown", { state: 2, onBattery: true, secondsLeft: 0 }, null)
     timeLeft("with the charger in, no time is shown", { state: 1, secondsLeft: 12345 }, null)
+    timeLeft("a time left before a failed reading", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("after a failed reading, no time is shown", shownIn(panel, "timeLeft"), null))
+    timeLeft("and it is back with the next good one", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
     step(() => {}, () => { panel.destroy() })
 
     // The button that charges to 100% once. tests/battery.test.sh checks that
     // the presses here are all that ever changed the charge limit.
     const once = "Charge to 100% once", stop = "Stop at the limit", working = "Changing…"
+    const leftOff = "Could not change the charge limit. It is off, so the battery will charge to 100%."
     step(() => { panel = openPanel() }, () => {})
     ;[
       ["on", false, once], ["once", false, stop], ["off", false, null],
@@ -341,6 +345,10 @@ ShellRoot {
     step(() => { battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere is noticed", shownIn(panel, "limitButton"), stop))
     step(press, () => check("a once started elsewhere can be stopped", changes(), "once on once once once on"), changed)
 
+    // After a failed reading, nobody knows whether it would do something.
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("after a failed reading, there is no button", shownIn(panel, "limitButton"), null))
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("and it is back with the next good one", shownIn(panel, "limitButton"), once))
+
     // Everything else there is to do in the panel, while a press would change the limit.
     step(() => {
       toButton()
@@ -375,15 +383,23 @@ ShellRoot {
     // Stopped halfway, a press leaves the limit off. The reading after it fails too.
     const before = "once on once once once on once "
     step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
-    step(() => { write(limitFile, "off"); write(readingFile, "garbage\n") }, () => check("the reading after the stopped press failed", service.readFailed, true), changed)
-    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("a limit left off by our press can be put back", shownIn(panel, "limitButton"), stop))
+    step(() => { write(limitFile, "off"); write(readingFile, "garbage\n") }, () => {
+      check("the reading after the stopped press failed", service.readFailed, true)
+      check("the button is there to put back a limit that may be off", shownIn(panel, "limitButton"), stop)
+    }, changed)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {
+      check("a limit left off by our press can be put back", shownIn(panel, "limitButton"), stop)
+      check("the error says what a limit left off means", shownIn(panel, "limitError"), leftOff)
+    })
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("the button stays through a failed reading", [service.readFailed, shownIn(panel, "limitButton")], [true, stop]))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {})
     step(() => { write(hangFile, ""); panel.close(); panel.open() }, () => {
       check("also after closing the panel", [shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [null, stop])
     })
     step(() => { battery({ limit: "off", state: 2, onBattery: true }); service.refresh() }, () => check("but not on battery", shownIn(panel, "limitButton"), null))
     step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and again with the charger in", shownIn(panel, "limitButton"), stop))
     step(() => { write(hangFile, "limit-fails"); press() }, () => {
-      check("putting it back can fail, and is offered again", [changes(), shownIn(panel, "limitError") !== null, shownIn(panel, "limitButton")], [before + "once on", true, stop])
+      check("putting it back can fail, and is offered again", [changes(), shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [before + "once on", leftOff, stop])
     }, changed)
     step(() => { write(hangFile, ""); press() }, () => {
       check("a press puts the limit back", [changes(), service.limit, shownIn(panel, "limitButton")], [before + "once on on", "on", once])
