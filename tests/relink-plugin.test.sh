@@ -74,9 +74,10 @@ watch_pid=$!
 relinked() { grep -c '^LINK:' "$work_root/watch.log" 2>/dev/null || true; }
 # Saves until the running watcher answers, since it takes a moment to start watching.
 relinks_on_save() {
-    local before=$1 deadline=$((SECONDS + 5))
+    local before=$1 deadline=$((SECONDS + 5)) saved=$source_dir/Service.qml
+    [ -f "$saved" ] || return 1
     while [ "$SECONDS" -lt "$deadline" ]; do
-        echo "// saved" >> "$source_dir/HoldRule.js"
+        echo "// saved" >> "$saved"
         for _ in 1 2 3 4 5; do
             [ "$(relinked)" -gt "$before" ] && return 0
             sleep 0.1
