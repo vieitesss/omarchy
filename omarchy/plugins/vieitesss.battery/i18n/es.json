@@ -17,5 +17,16 @@
   "switchFailed": "No se pudo cambiar la carga. Se reintentará en la próxima lectura.",
   "saveFailed": "No se pudo guardar el ajuste de retención. Puede volver al anterior tras un reinicio.",
   "recordingSince": "Guardando el historial desde el %1",
-  "recordFailed": "No se pudo guardar el historial de la batería. Se reintentará en la próxima muestra."
+  "recordFailed": "No se pudo guardar el historial de la batería. Se reintentará en la próxima muestra.",
+  "range.day": "Día",
+  "range.week": "Semana",
+  "range.month": "Mes",
+  "range.all": "Todo",
+  "doing.charging": "Cargando",
+  "doing.battery": "Con batería",
+  "doing.idle": "Enchufada",
+  "powerPeak": "%1, máximo %2",
+  "historyEmpty": "Aún no hay historial en este periodo.",
+  "historyLittle": "Aún no hay historial suficiente para dibujar este periodo.",
+  "historyFailed": "No se pudo leer el historial de la batería."
 }

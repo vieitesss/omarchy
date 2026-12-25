@@ -14,8 +14,11 @@ QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner \
 mkdir -p "$work_root/bin" "$work_root/config" "$work_root/home" "$work_root/run" "$work_root/fake"
 chmod 700 "$work_root/run"
 cp -- "$repo_root/tests/battery/driver.qml" "$work_root/config/shell.qml"
-# What BarWidget.qml imports as qs.Commons and qs.Ui.
-ln -s /usr/share/omarchy/shell/Commons /usr/share/omarchy/shell/Ui "$work_root/config/"
+# What BarWidget.qml imports as qs.Commons and qs.Ui, with a panel that needs no compositor.
+mkdir "$work_root/config/Ui"
+ln -s /usr/share/omarchy/shell/Commons "$work_root/config/"
+ln -s /usr/share/omarchy/shell/Ui/* "$work_root/config/Ui/"
+ln -sf "$repo_root/tests/battery/ui/KeyboardPanel.qml" "$work_root/config/Ui/"
 
 # Answers the plugin's two property reads: the battery's seven, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
@@ -60,12 +63,21 @@ exec /usr/bin/mkdir "$@"
 FAKE
 chmod +x "$work_root/bin/mkdir"
 
+# Hangs the same way in the middle of thin.sh.
+cat > "$work_root/bin/grep" <<'FAKE'
+#!/bin/bash
+trap '' TERM
+while [ "$(cat "$FAKE_DIR/hang")" = history ]; do sleep 0.01; done
+exec /usr/bin/grep "$@"
+FAKE
+chmod +x "$work_root/bin/grep"
+
 # A copy of the plugin whose read.sh cannot start.
 cp -r -- "$repo_root/omarchy/plugins/vieitesss.battery" "$work_root/unstartable"
 chmod -x "$work_root/unstartable/read.sh"
 
 # Only the fakes and what they need: /usr/bin holds the real charge limit command.
-for tool in bash cat chmod cmp env flock gzip head ln quickshell rm sleep sync tail timeout truncate wc; do
+for tool in awk bash cat chmod cmp env flock gzip head ln quickshell rm sleep sync tail timeout truncate wc; do
     ln -s "/usr/bin/$tool" "$work_root/bin/$tool"
 done
 test_path="$work_root/bin"

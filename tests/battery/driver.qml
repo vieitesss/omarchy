@@ -108,6 +108,16 @@ ShellRoot {
   }
   function recorded() { return idle() && !service.recording() }
 
+  // The charts' reader, on the history of the service.
+  property var charts: null
+  function readCharts(options) {
+    if (charts) charts.destroy()
+    var component = Qt.createComponent("file://" + Quickshell.env("PLUGIN_DIR") + "/History.qml")
+    if (component.status !== Component.Ready) console.log("not ok - the charts' reader loads: " + component.errorString())
+    var to = now * 1000
+    charts = component.createObject(root, Object.assign({ folder: service.stateDir + "/history", slots: 100, clock: () => to, active: true }, options))
+  }
+
   // Each step acts, then its checks run once until() holds: by default, once
   // the service is idle again.
   function step(act, checks, until) { steps.push({ act: act, checks: checks, until: until || idle }) }
@@ -414,6 +424,22 @@ ShellRoot {
       check("the hold does not wait for a write left hanging by a restart", [limit(), service.recording()], ["on", true])
     })
     step(() => write(hangFile, ""), () => check("that minute is recorded once", [history("2026-02").length, service.recordFailed], [6, false]), recorded)
+    step(() => restart(), () => {})
+
+    // The hold and the recorder go on while the charts' read hangs, for longer
+    // than a step may take.
+    step(() => { write(hangFile, "history"); battery({ level: 93 }); restart({ clock: () => now * 1000 }); readCharts({ timeLimit: 20 }) },
+      () => {}, () => recorded() && charts.reading())
+    step(() => sample(630, { level: 96 }), () => {
+      check("the hold does not wait for a chart that hangs", [limit(), service.switchFailed, charts.reading()], ["on", false, true])
+      check("the recorder does not wait for it either", [history("2026-02").pop().split(",")[0], service.recordFailed], [String(january + 630), false])
+    }, recorded)
+    step(() => write(hangFile, ""), () => check("the chart is read once it goes on", [charts.failed, charts.result.to], [false, january + 510]),
+      () => !charts.reading())
+    step(() => { write(hangFile, "history"); readCharts({ timeLimit: 0.3 }) }, () => check("a chart that hangs is stopped and reported", charts.failed, true),
+      () => !charts.reading())
+    step(() => { write(hangFile, ""); charts.read() }, () => check("the next read clears the report", [charts.failed, charts.result.rows.length > 0], [false, true]),
+      () => !charts.reading())
     step(() => restart(), () => {})
 
     step(() => {}, () => {

@@ -17,5 +17,16 @@
   "switchFailed": "Could not switch charging. Trying again at the next reading.",
   "saveFailed": "Could not save the hold setting. It may change back after a restart.",
   "recordingSince": "Recording history since %1",
-  "recordFailed": "Could not save the battery history. Trying again at the next sample."
+  "recordFailed": "Could not save the battery history. Trying again at the next sample.",
+  "range.day": "Day",
+  "range.week": "Week",
+  "range.month": "Month",
+  "range.all": "Everything",
+  "doing.charging": "Charging",
+  "doing.battery": "On battery",
+  "doing.idle": "Plugged in",
+  "powerPeak": "%1, peak %2",
+  "historyEmpty": "No history in this range yet.",
+  "historyLittle": "Not enough history to draw this range yet.",
+  "historyFailed": "Could not read the battery history."
 }

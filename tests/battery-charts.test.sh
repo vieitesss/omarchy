@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests the battery charts' thin.sh on made-up history.
+# Tests the battery charts on made-up history: thin.sh by itself, and the panel
+# off-screen. Give a folder to also save pictures of the panel there.
 set -uo pipefail
 
 repo_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
@@ -8,6 +9,7 @@ thin="$plugin/thin.sh"
 work_root=$(mktemp -d "${TMPDIR:-/tmp}/omarchy-battery-charts-test.XXXXXX") || exit 1
 trap 'chmod -R u+w "$work_root"; rm -rf "$work_root"' EXIT
 failed=0
+[ $# -eq 0 ] || pictures=$(realpath -- "$1")
 
 check() {
     if [ "$2" = "$3" ]; then
@@ -121,6 +123,53 @@ check "a year is read in less than 2 seconds (took $took ms)" "$((took < 2000))"
 check "a year is thinned to the slots asked for" "$(wc -l < "$work_root/year")" 402
 check "a low level of a single minute is kept" "$(cut -d, -f6 "$work_root/year" | grep -cx 1.25)" 1
 check "a power peak of a single minute is kept" "$(cut -d, -f11 "$work_root/year" | grep -cx 199.50)" 1
+
+# The panel itself, off-screen, on history that ends "now".
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input "$repo_root/tests/battery/tst_charts.qml" || failed=1
+check "both languages have the same texts" \
+    "$(grep -o '^  "[^"]*"' "$plugin/i18n/es.json")" "$(grep -o '^  "[^"]*"' "$plugin/i18n/en.json")"
+
+# As in battery.test.sh.
+mkdir -p "$work_root/config/Ui" "$work_root/run" "$work_root/state/history" "$work_root/new/history" "$work_root/none"
+chmod 700 "$work_root/run"
+# Its history is a file.
+mkdir "$work_root/unreadable"; touch "$work_root/unreadable/history"
+ln -s /usr/share/omarchy/shell/Commons "$work_root/config/"
+ln -s /usr/share/omarchy/shell/Ui/* "$work_root/config/Ui/"
+ln -sf "$repo_root/tests/battery/ui/KeyboardPanel.qml" "$work_root/config/Ui/"
+cp -- "$repo_root/tests/battery/charts.qml" "$work_root/config/shell.qml"
+# 2026-12-30 20:00:00 UTC, in the evening of a day like the others.
+now=1798660800
+TZ=UTC awk -v now="$now" -v days="${pictures:+360}${pictures-40}" -v folder="$work_root/state/history" -f "$repo_root/tests/battery/history.awk"
+gzip "$work_root/state/history/2026-11.csv"
+TZ=UTC awk -v now="$now" -v days=0.003 -v folder="$work_root/new/history" -f "$repo_root/tests/battery/history.awk"
+
+# Runs the driver with a theme and a language, and passes on its checks.
+panel() {
+    local theme=$1 language=$2 home output
+    home=$(mktemp -d "$work_root/XXXXXX")
+    mkdir -p "$home/.local/state/omarchy/current/theme"
+    cp -- "/usr/share/omarchy/themes/$theme/colors.toml" "$home/.local/state/omarchy/current/theme/"
+    echo "$language" > "$home/language"
+    output=$(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
+        HOME="$home" OMARCHY_LANGUAGE_FILE="$home/language" XDG_RUNTIME_DIR="$work_root/run" TZ=UTC \
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+        PLUGIN_DIR="$plugin" WORK="$work_root" NOW="$now" PICTURES="${pictures:+$pictures/$theme-$language}" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        timeout 60 quickshell -p "$work_root/config" --no-color 2>&1)
+    printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
+    if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
+        || grep -F "$repo_root" <<< "$output" | grep -qE 'WARN|ERROR'; then
+        printf '%s\n' "$output" >&2
+        failed=1
+    fi
+}
+
+panel tokyo-night en
+if [ -n "${pictures-}" ]; then
+    # The Spanish that Omarchy has; it takes the texts of es.
+    panel catppuccin-latte es-MX
+fi
 
 [ "$failed" -eq 0 ] && echo "battery charts tests passed"
 exit "$failed"
