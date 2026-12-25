@@ -92,6 +92,25 @@ battery.
 If the clock was wrong, a month can have both files, each with different
 samples.
 
+### Bar icon
+
+The bar shows a battery filled to the level, in ten steps, with the percentage
+beside it. A small mark next to the battery tells the state:
+
+| Mark | State |
+| --- | --- |
+| None | On battery |
+| `!` | On battery, at 10% or less |
+| Bolt | Charging |
+| Padlock | Held at Omarchy's charge limit |
+| Plug | Plugged in, not charging |
+| Tick | Full |
+| `?` inside the battery | Not read yet |
+
+The icons come from the bar's font, which has to be a Nerd Font, version 3 or
+later. `tests/battery.test.sh <folder>` also saves a picture of all of them; it
+needs ImageMagick.
+
 ### Charts
 
 The battery panel charts the history: level, power, health and cycles, over the
