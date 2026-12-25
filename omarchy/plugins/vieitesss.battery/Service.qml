@@ -44,7 +44,9 @@ Scope {
   readonly property bool paused: hold && HoldRule.pausedForFullCharge(root)
 
   property bool refreshQueued: false
-  readonly property bool busy: reader.running || switcher.running || refreshQueued
+  // Not a property: running announces its change only once the process has
+  // started, so a binding would still say idle right after a reading is asked for.
+  function busy() { return reader.running || switcher.running || refreshQueued }
 
   // UPower's numbers for the battery's State.
   readonly property int stateCharging: 1
