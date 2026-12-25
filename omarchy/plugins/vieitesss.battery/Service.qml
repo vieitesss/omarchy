@@ -2,11 +2,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
-import "HoldRule.js" as HoldRule
 
-// Reads the battery and holds it between 90% and 95% by switching Long Life
-// through Omarchy's charge limit command. Also records a sample a minute. One
-// instance serves the widget on every monitor, so each change is sent once.
+// Reads the battery and records a sample a minute. Only reads: the charge limit
+// is Omarchy's to change. One instance serves the widget on every monitor.
 Scope {
   id: root
 
@@ -18,42 +16,21 @@ Scope {
   property real energy: 0
   property real energyFull: 0
   property bool onBattery: false
+  // Omarchy's charge limit is on.
   property bool longLife: false
-  // Omarchy is charging to 100% a single time.
-  property bool once: false
 
   property bool ready: false
   property bool readFailed: false
-  property bool switchFailed: false
-  property bool saveFailed: false
   property bool recordFailed: false
   // When the oldest recorded sample was taken, in milliseconds, or 0 while unknown.
   property double recordingSince: 0
 
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/vieitesss.battery"
 
-  // "on", "off", or one of three for switched off while Long Life is not off yet:
-  // "releasing" until the first reading, which finds out whether Omarchy was
-  // charging to 100% at the switch-off. If it was, "releasing-once" ends that too.
-  // If not, "releasing-limit" leaves alone one the user starts later.
-  // Saved, so a release that failed is still retried after a restart. Anything
-  // else means on, so a first start holds.
-  property string mode: ["off", "releasing", "releasing-once", "releasing-limit"].includes(holdFile.text().trim())
-    ? holdFile.text().trim() : "on"
-  readonly property bool hold: mode === "on"
-  readonly property bool releasing: mode.startsWith("releasing")
-
-  // A battery held below 100% reports full too, and still does for a moment after
-  // a full charge starts. So below 100% it only counts once it has lasted.
-  readonly property bool full: deviceState === stateFull
-  property bool fullSettled: false
-  property int fullWait: 300000
-  readonly property bool paused: hold && HoldRule.pausedForFullCharge(root)
-
   property bool refreshQueued: false
   // Not a property: running announces its change only once the process has
   // started, so a binding would still say idle right after a reading is asked for.
-  function busy() { return reader.running || switcher.running || refreshQueued }
+  function busy() { return reader.running || refreshQueued }
   function recording() { return recorder.running }
 
   // UPower's numbers for the battery's State.
@@ -63,47 +40,25 @@ Scope {
   readonly property string status: {
     if (onBattery) return "battery"
     if (deviceState === stateCharging) return "charging"
+    // A battery held below 100% can report full too.
     if (longLife && level < 100) return "held"
-    return full ? "full" : "idle"
+    return deviceState === stateFull ? "full" : "idle"
   }
 
   property int readingInterval: 30000
-  // Seconds a read or a switch may run. With each one's wait for the lock, a read
-  // and a switch together still end within one readingInterval.
+  // Seconds a read or a write may run.
   property real timeLimit: 5
 
-  // The command, stopped at the time limit and never at the same time as another
-  // one with the same lock, not even one that an earlier shell left running: everything it starts
-  // holds the lock too. The limit is inside the lock, so it outlives a restart.
-  // KILL reaches a child that ignores a polite stop and would keep the lock.
-  function bounded(command, lockName) {
-    const lock = Quickshell.env("XDG_RUNTIME_DIR") + "/" + (lockName || "vieitesss.battery.lock")
-    return ["flock", "-w", String(timeLimit * 1.5), lock,
-      "timeout", "-s", "KILL", String(timeLimit)].concat(command)
-  }
+  // The command, stopped at the time limit. KILL reaches a child that ignores a
+  // polite stop.
+  function bounded(command) { return ["timeout", "-s", "KILL", String(timeLimit)].concat(command) }
 
   function script(name) { return Qt.resolvedUrl(name).toString().replace(/^file:\/\//, "") }
 
-  // Never overlaps a read or a switch: a reading taken before a switch would
-  // undo it.
+  // One asked for during a reading waits for it, and then takes a new one.
   function refresh() {
-    refreshQueued = reader.running || switcher.running
+    refreshQueued = reader.running
     if (!refreshQueued) reader.running = true
-  }
-
-  function setHold(on) {
-    setMode(on ? "on" : "releasing")
-    refresh()
-  }
-
-  function setMode(next) {
-    mode = next
-    holdFile.setText(next + "\n")
-  }
-
-  // Settles what a switch-off has to end, from the latest reading.
-  function settleRelease() {
-    if (mode === "releasing") setMode(once ? "releasing-once" : "releasing-limit")
   }
 
   function take(text) {
@@ -122,54 +77,25 @@ Scope {
       energyFull = values[6]
       onBattery = values[7]
       longLife = limit === "on"
-      once = limit === "once"
       ready = true
       readFailed = false
     } catch (e) {
       console.warn("battery reading failed: " + e.message)
       readFailed = true
-      // Before a first reading there is nothing to go by yet.
-      if (ready) settleRelease()
       return
     }
-    settleRelease()
-    act()
     record()
-  }
-
-  // Sends at most one call per reading, so a failed one waits for the next.
-  function act() {
-    if (releasing) {
-      // Ending a full charge too, or Omarchy would turn Long Life on after it.
-      if (longLife || (once && mode === "releasing-once")) return switchLongLife(false)
-      setMode("off")
-    } else if (mode === "on") {
-      const wanted = HoldRule.wantedLongLife(root)
-      if (wanted !== longLife) return switchLongLife(wanted)
-    }
-    switchFailed = false
-  }
-
-  function switchLongLife(on) {
-    switcher.wanted = on
-    switcher.command = bounded(["omarchy-battery-limit", on ? "on" : "off"])
-    switcher.running = true
-  }
-
-  function switched(succeeded) {
-    switchFailed = !succeeded
-    if (!succeeded) return
-    longLife = switcher.wanted
-    once = false
-    if (releasing && !longLife) setMode("off")
   }
 
   // The clock, in milliseconds. Tests set their own.
   property var clock: Date.now
   property int recordedMinute: -1
 
-  // Hands the latest reading to record.sh, once per minute of the clock. It has
-  // its own lock, so a write that is slow or fails never delays the hold.
+  // Hands the latest reading to record.sh, once per minute of the clock, in a
+  // process of its own, so a write that is slow or fails never delays a reading.
+  // The lock keeps it from running beside one that an earlier shell left running:
+  // everything it starts holds the lock too. The time limit is inside the lock,
+  // so it outlives a restart.
   function record() {
     const now = clock()
     const minute = Math.floor(now / 60000)
@@ -182,45 +108,22 @@ Scope {
     // Right after a forced discharge the power can read about 1,100 W.
     const power = watts <= 200 ? watts : null
     const sample = [Math.floor(now / 1000), level, energy, power, deviceState, onBattery ? 0 : 1, energyFull, cycles, longLife ? 1 : 0]
-    recorder.command = bounded([script("record.sh"), stateDir + "/history", sample.map(shortest).join(",")], "vieitesss.battery.history.lock")
+    recorder.command = ["flock", "-w", String(timeLimit * 1.5), Quickshell.env("XDG_RUNTIME_DIR") + "/vieitesss.battery.history.lock"]
+      .concat(bounded([script("record.sh"), stateDir + "/history", sample.map(shortest).join(",")]))
     recorder.running = true
   }
 
   // At most two decimals, and no zeros at the end.
   function shortest(value) { return value === null ? "" : String(Number(value.toFixed(2))) }
 
-  // Deferred: a process still reports running while it signals its exit.
-  function runQueued() {
-    if (refreshQueued) Qt.callLater(refresh)
-  }
-
   Component.onCompleted: refresh()
-
-  FileView {
-    id: holdFile
-    path: root.stateDir + "/hold"
-    blockLoading: true
-    blockWrites: true
-    atomicWrites: true
-    printErrors: false
-    onSaved: root.saveFailed = false
-    onSaveFailed: root.saveFailed = true
-  }
 
   Process {
     id: reader
     command: root.bounded([root.script("read.sh")])
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.take(text) }
-    onExited: root.runQueued()
-  }
-
-  Process {
-    id: switcher
-    property bool wanted: false
-    onExited: function(exitCode) {
-      root.switched(exitCode === 0)
-      root.runQueued()
-    }
+    // Deferred: a process still reports running while it signals its exit.
+    onExited: if (root.refreshQueued) Qt.callLater(root.refresh)
   }
 
   Process {
@@ -234,17 +137,6 @@ Scope {
     running: true
     repeat: true
     onTriggered: root.refresh()
-  }
-
-  Timer {
-    interval: root.fullWait
-    running: root.once && root.full
-    repeat: true
-    onRunningChanged: root.fullSettled = false
-    onTriggered: {
-      root.fullSettled = true
-      root.refresh()
-    }
   }
 
   // Plugging and unplugging shows at once instead of at the next reading.

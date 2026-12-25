@@ -171,6 +171,17 @@ for command in "${commands[@]}"; do
         "$(lines "${expected[@]}")"
 done
 
+# The leftover name can still lead to the first month's .gz when the second month starts.
+fresh
+mkdir -p "$history"
+lines "$header" "$january,$values" > "$history/2026-01.csv"
+lines "$header" "$february,$values" > "$history/2026-02.csv"
+FAILS='rm -f -- .compressing' spied "$history" "$march,$values" > /dev/null
+check "with two finished months, a leftover that cannot be removed does not stop recording" "$?" 0
+check "nor does it cost a month" \
+    "$(for file in "$history"/2026-*; do gzip -dcf -- "$file"; done | grep -E ',0$' | sort -u)" \
+    "$(lines "$january,$values" "$february,$values" "$march,$values")"
+
 # A damaged last line, which bash would read as an octal number.
 for damaged in 0899 "0$((january - 60))"; do
     fresh

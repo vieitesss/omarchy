@@ -61,6 +61,8 @@ replace anything that is not a link into this repo.
 
 ## Battery history
 
+`vieitesss.battery` only reads the battery; the 80% charge limit is Omarchy's.
+
 While the shell runs, `vieitesss.battery` saves one sample a minute under
 `${XDG_STATE_HOME:-~/.local/state}/vieitesss.battery/history/`. The current
 month is `YYYY-MM.csv`; finished months are compressed to `YYYY-MM.csv.gz`.
@@ -82,13 +84,39 @@ Each file starts with a header line. Values have at most two decimals.
 | `charger` | 1 with the charger in, 0 on battery |
 | `full_wh` | Energy when full, Wh |
 | `cycles` | Charge cycles |
-| `long_life` | 1 with Long Life on, 0 with it off |
+| `long_life` | 1 with Omarchy's charge limit (Long Life) on, 0 with it off |
 
 Battery health is `full_wh` divided by the design capacity, 70 Wh for this
 battery.
 
 If the clock was wrong, a month can have both files, each with different
 samples.
+
+### Charts
+
+The battery panel charts the history: level, power, health and cycles, over the
+last day, week (7 days), month (30 days) or everything.
+
+- Time asleep or switched off stays empty: a line stops wherever two samples are
+  more than two minutes apart. A gap too short for the width does not show.
+- Power goes up from zero while charging and down while running on battery.
+  Level has the same colours, and is shaded down to the axis while charging.
+- Each point stands for a slot of time. The strong colour is its mean, and the
+  light one reaches its lowest and highest values, so short peaks still show.
+- Point at a chart to read all four at that time. Where a slot has both charging
+  and running on battery, Power gives the mean of each.
+- With too few samples for a range, the panel says so and draws nothing.
+
+By keyboard, the arrows or `h` `j` `k` `l` move between the ranges and the
+charts, and along the charts; `Enter` picks a range, `Tab` goes to the next
+panel and `Esc` closes.
+
+`thin.sh` reads the files, only while the panel is open and for at most 5
+seconds. It leaves out damaged lines, and reads a sample that is in both files
+of a month once.
+
+`tests/battery-charts.test.sh <folder>` also saves pictures of the panel, drawn
+from made-up history in a light and a dark theme.
 
 ## Third-party plugins
 
