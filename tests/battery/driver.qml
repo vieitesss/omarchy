@@ -201,7 +201,20 @@ ShellRoot {
       check("the hold resumes at 100% even if Omarchy did not end the full charge", calls(), ["on"])
       check("the pause is over", service.paused, false)
     })
-    step(() => { battery({ level: 99, state: 4, limit: "once" }); service.refresh() }, () => check("the hold resumes when the battery reports full", calls(), ["on"]))
+    // The laptop reports State 4, fully charged, for a battery held below 100% too.
+    step(() => { battery({ level: 98, state: 4, limit: "on", watts: 0 }); service.refresh() }, () => {
+      check("a held battery that reports State 4 shows as held", service.status, "held")
+      check("a held battery that reports State 4 needs no call", calls(), [])
+    })
+    step(() => { battery({ level: 96, state: 4, limit: "once" }); service.refresh() }, () => {
+      check("a full charge started while held is not taken for finished", [calls(), limit()], [[], "once"])
+      check("the hold is paused for it", service.paused, true)
+    })
+    step(() => service.refresh(), () => check("nor is it at the next reading", calls(), []))
+    step(() => { battery({ level: 99, state: 4, limit: "once" }); restart({ fullWait: 300 }) }, () => check("State 4 at 99% is waited out first", calls(), []))
+    step(() => {}, () => check("the hold resumes when State 4 lasts below 100%", limit(), "on"), () => calls().length > 0 && idle())
+    step(() => { battery({ level: 96, state: 4, limit: "once" }); service.refresh() }, () => check("the next full charge gets its own wait", calls(), []))
+    step(() => { battery({ level: 80 }); restart() }, () => {})
     step(() => { battery({ level: 96, limit: "off" }); service.refresh() }, () => check("the hold resumes once Omarchy ends the full charge", calls(), ["on"]))
 
     // The switch.
