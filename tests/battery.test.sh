@@ -17,13 +17,13 @@ cp -- "$repo_root/tests/battery/driver.qml" "$work_root/config/shell.qml"
 # What BarWidget.qml imports as qs.Commons and qs.Ui.
 ln -s /usr/share/omarchy/shell/Commons /usr/share/omarchy/shell/Ui "$work_root/config/"
 
-# Answers the plugin's two property reads: the battery's five, then the charger.
+# Answers the plugin's two property reads: the battery's seven, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
 #!/bin/bash
 if [ "$(cat "$FAKE_DIR/hang")" = read ]; then trap '' TERM; sleep 20; fi
 case "$*" in
     *" get-property "*OnBattery) tail -n 1 "$FAKE_DIR/reading" ;;
-    *" get-property "*) head -n 5 "$FAKE_DIR/reading" ;;
+    *" get-property "*) head -n 7 "$FAKE_DIR/reading" ;;
     *) echo "unexpected busctl call: $*" >> "$FAKE_DIR/unexpected"; exit 1 ;;
 esac
 FAKE
@@ -51,12 +51,20 @@ FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
 touch "$work_root/fake/hang" "$work_root/fake/slow"
 
+# Hangs in place of the first command record.sh runs.
+cat > "$work_root/bin/mkdir" <<'FAKE'
+#!/bin/bash
+if [ "$(cat "$FAKE_DIR/hang")" = record ]; then trap '' TERM; sleep 20; fi
+exec /usr/bin/mkdir "$@"
+FAKE
+chmod +x "$work_root/bin/mkdir"
+
 # A copy of the plugin whose read.sh cannot start.
 cp -r -- "$repo_root/omarchy/plugins/vieitesss.battery" "$work_root/unstartable"
 chmod -x "$work_root/unstartable/read.sh"
 
 # Only the fakes and what they need: /usr/bin holds the real charge limit command.
-for tool in bash cat chmod env flock head quickshell sleep tail timeout; do
+for tool in bash cat chmod cmp env flock gzip head ln quickshell rm sleep sync tail timeout truncate wc; do
     ln -s "/usr/bin/$tool" "$work_root/bin/$tool"
 done
 test_path="$work_root/bin"

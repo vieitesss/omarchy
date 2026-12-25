@@ -15,5 +15,7 @@
   "readFailed": "Could not read the battery",
   "holdPaused": "Paused for a full charge",
   "switchFailed": "Could not switch charging. Trying again at the next reading.",
-  "saveFailed": "Could not save the hold setting. It may change back after a restart."
+  "saveFailed": "Could not save the hold setting. It may change back after a restart.",
+  "recordingSince": "Recording history since %1",
+  "recordFailed": "Could not save the battery history. Trying again at the next sample."
 }
