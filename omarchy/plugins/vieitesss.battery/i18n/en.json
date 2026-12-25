@@ -1,0 +1,16 @@
+{
+  "title": "Battery",
+  "status.battery": "On battery",
+  "status.charging": "Charging",
+  "status.held": "Held",
+  "status.full": "Full",
+  "status.idle": "Not charging",
+  "tooltip": "%1% · %2",
+  "level": "Level",
+  "power": "Power",
+  "health": "Health",
+  "cycles": "Cycles",
+  "hold": "Hold at 95%",
+  "holdDescription": "Stops charging at 95% and starts again at 90%",
+  "readFailed": "Could not read the battery"
+}

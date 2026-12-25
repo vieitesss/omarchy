@@ -1,0 +1,16 @@
+{
+  "title": "Batería",
+  "status.battery": "Con batería",
+  "status.charging": "Cargando",
+  "status.held": "Retenida",
+  "status.full": "Completa",
+  "status.idle": "Sin cargar",
+  "tooltip": "%1 % · %2",
+  "level": "Nivel",
+  "power": "Potencia",
+  "health": "Salud",
+  "cycles": "Ciclos",
+  "hold": "Mantener al 95 %",
+  "holdDescription": "Deja de cargar al 95 % y vuelve a cargar al 90 %",
+  "readFailed": "No se pudo leer la batería"
+}
