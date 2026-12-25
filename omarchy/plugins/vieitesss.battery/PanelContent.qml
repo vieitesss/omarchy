@@ -158,7 +158,7 @@ PanelKeyCatcher {
         hasCursor: root.cursor === "limit"
         foreground: Commons.Color.popups.text
         text: root.changing ? strings.t("limitChanging")
-          : strings.t(root.service !== null && root.service.limit === "once" ? "limitStop" : "limitOnce")
+          : strings.t(root.service !== null && root.service.limit !== "on" ? "limitStop" : "limitOnce")
         onClicked: root.service.changeLimit()
       }
     }

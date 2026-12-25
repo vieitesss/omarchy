@@ -352,6 +352,31 @@ ShellRoot {
       panel.open()
       check("an error that was seen is gone when the panel opens again", shownIn(panel, "limitError"), null)
     })
+
+    // Stopped halfway, a press leaves the limit off. The reading after it fails too.
+    const before = "once on once once once on once "
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => { write(limitFile, "off"); write(readingFile, "garbage\n") }, () => check("the reading after the stopped press failed", service.readFailed, true), changed)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("a limit left off by our press can be put back", shownIn(panel, "limitButton"), stop))
+    step(() => { write(hangFile, ""); panel.close(); panel.open() }, () => {
+      check("also after closing the panel", [shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [null, stop])
+    })
+    step(() => { battery({ limit: "off", state: 2, onBattery: true }); service.refresh() }, () => check("but not on battery", shownIn(panel, "limitButton"), null))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and again with the charger in", shownIn(panel, "limitButton"), stop))
+    step(() => { write(hangFile, "limit-fails"); press() }, () => {
+      check("putting it back can fail, and is offered again", [changes(), shownIn(panel, "limitError") !== null, shownIn(panel, "limitButton")], [before + "once on", true, stop])
+    }, changed)
+    step(() => { write(hangFile, ""); press() }, () => {
+      check("a press puts the limit back", [changes(), service.limit, shownIn(panel, "limitButton")], [before + "once on on", "on", once])
+    }, changed)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("a limit then turned off elsewhere shows no button", shownIn(panel, "limitButton"), null))
+
+    // Left off again, and put back elsewhere.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => {})
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => write(limitFile, "off"), () => check("a limit left off is offered at once", shownIn(panel, "limitButton"), stop), changed)
+    step(() => { write(hangFile, ""); battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere ends that", shownIn(panel, "limitButton"), stop))
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and off after it is the user's own", shownIn(panel, "limitButton"), null))
     step(() => {}, () => { panel.destroy() })
 
     // A reading that hangs. Its time limit is shortened to keep this quick.

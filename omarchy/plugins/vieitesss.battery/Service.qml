@@ -68,13 +68,16 @@ Scope {
     if (!refreshQueued) reader.running = true
   }
 
-  readonly property bool canChangeLimit: ready && !onBattery && limit !== "off"
+  readonly property bool canChangeLimit: ready && !onBattery && (limit !== "off" || leftOff)
+  // A press failed, and no reading since has said that the limit is on or once.
+  // While it reads off, that is our doing, so the button stays to put it back.
+  property bool leftOff: false
   // The user's press: "command" while Omarchy's command runs, then "reading"
   // until a reading taken after it ends.
   property string change: ""
   readonly property bool changing: change !== ""
   property bool changeFailed: false
-  // Longer than a reading's: once stopped halfway leaves the limit off.
+  // Longer than a reading's, as once stopped halfway leaves the limit off.
   property real changeTimeLimit: 10
 
   // Charges to 100% once, or ends that and holds at the limit again. Only for the
@@ -84,7 +87,7 @@ Scope {
     if (changing || !canChangeLimit) return
     change = "command"
     changeFailed = false
-    changer.command = bounded(["omarchy-battery-limit", limit === "once" ? "on" : "once"], changeTimeLimit)
+    changer.command = bounded(["omarchy-battery-limit", limit === "on" ? "once" : "on"], changeTimeLimit)
     changer.running = true
   }
 
@@ -104,6 +107,8 @@ Scope {
       secondsLeft = values[7]
       onBattery = values[8]
       limit = values[9]
+      // With another reading waiting, this one can be from before the press ended.
+      if (limit !== "off" && !refreshQueued) leftOff = false
       ready = true
       readFailed = false
     } catch (e) {
@@ -160,6 +165,7 @@ Scope {
     id: changer
     onExited: function(exitCode) {
       root.changeFailed = exitCode !== 0
+      root.leftOff = root.changeFailed
       root.change = "reading"
       root.refresh()
     }

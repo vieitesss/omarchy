@@ -100,7 +100,7 @@ fi
 # Only the user's press of the panel's button may change charging. The driver
 # pressed it exactly these times, and opened, moved, refreshed and restarted
 # everything else.
-presses="once on once once once on once"
+presses="once on once once once on once once on on once"
 changes=$(grep -vx status "$work_root/fake/limit-calls" | paste -sd ' ')
 if [ "$changes" = "$presses" ]; then
     echo "ok - the charge limit changes once for each press, and never without one"
@@ -116,7 +116,7 @@ plugin="$repo_root/omarchy/plugins/vieitesss.battery"
 allowed=$(sort <<'LINES'
 PanelContent.qml:else if (cursor === "limit") service.changeLimit()
 PanelContent.qml:onClicked: root.service.changeLimit()
-Service.qml:changer.command = bounded(["omarchy-battery-limit", limit === "once" ? "on" : "once"], changeTimeLimit)
+Service.qml:changer.command = bounded(["omarchy-battery-limit", limit === "on" ? "once" : "on"], changeTimeLimit)
 Service.qml:changer.running = true
 Service.qml:function changeLimit() {
 Service.qml:id: changer

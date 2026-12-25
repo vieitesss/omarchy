@@ -112,9 +112,10 @@ lasts, the button reads "Stop at the limit" and runs `omarchy-battery-limit on`,
 also when the charge to 100% was started elsewhere. Omarchy puts the limit back
 by itself at 100% or when you unplug.
 
-The panel says so if the command fails or takes more than 10 seconds. If it was
-stopped halfway, the limit can be left off; `omarchy-battery-limit status` tells,
-and `omarchy-battery-limit on` puts it back.
+The panel says so if the command fails or takes more than 10 seconds. If that
+leaves the limit off, the button stays and reads "Stop at the limit", to put it
+back. After a restart of the shell it is gone; run `omarchy-battery-limit on`.
+With a limit you turned off yourself, there is no button.
 
 ### Time left
 
