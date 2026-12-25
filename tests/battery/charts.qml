@@ -10,6 +10,7 @@ ShellRoot {
   readonly property string work: Quickshell.env("WORK")
   readonly property string pictures: Quickshell.env("PICTURES") || ""
   readonly property real now: Number(Quickshell.env("NOW"))
+  readonly property bool english: Quickshell.env("PANEL_LANGUAGE") === "en"
   property var widget: null
   property var steps: []
   property double deadline: 0
@@ -238,8 +239,9 @@ ShellRoot {
     step(() => open("years"), () => {})
     step(() => { history.range = "all" }, () => {
       content.pointed = 0
-      check("over a year of history, the time pointed at has its year", find(item => /\d:\d\d$/.test(item.text || "")).map(item => item.text), ["22 Oct 2024 21:07"])
-      check("a slot with charging and running down says which power is which", chart("power").value, "Charging 45.0 W · On battery 12.5 W")
+      check("over a year of history, the time pointed at has its year", find(item => /\d:\d\d$/.test(item.text || "")).map(item => item.text), [english ? "22 Oct 2024 21:07" : "22 oct 2024 21:07"])
+      check("a slot with charging and running down says which power is which", chart("power").value,
+        english ? "Charging 45.0 W · On battery 12.5 W" : "Cargando 45.0 W · Con batería 12.5 W")
     })
     picture("everything-years-pointed")
 

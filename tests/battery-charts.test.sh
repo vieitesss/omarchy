@@ -180,7 +180,7 @@ panel() {
     output=$(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
         HOME="$home" OMARCHY_LANGUAGE_FILE="$home/language" XDG_RUNTIME_DIR="$work_root/run" TZ=UTC \
         DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
-        PLUGIN_DIR="$plugin" WORK="$work_root" NOW="$now" PICTURES="${pictures:+$pictures/$theme-$language}" \
+        PLUGIN_DIR="$plugin" WORK="$work_root" NOW="$now" PANEL_LANGUAGE="$language" PICTURES="${pictures:+$pictures/$theme-$language}" \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         timeout 60 quickshell -p "$work_root/config" --no-color 2>&1)
     printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
