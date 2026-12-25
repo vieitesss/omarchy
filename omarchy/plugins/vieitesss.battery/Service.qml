@@ -47,6 +47,21 @@ Scope {
     return full ? "full" : "idle"
   }
 
+  property int readingInterval: 30000
+  // Seconds a read or a switch may run. With each one's wait for the lock, a read
+  // and a switch together still end within one readingInterval.
+  property real timeLimit: 5
+
+  // The command, stopped at the time limit and never at the same time as another
+  // one, not even one that an earlier shell left running: everything it starts
+  // holds the lock too. The limit is inside the lock, so it outlives a restart.
+  // KILL reaches a child that ignores a polite stop and would keep the lock.
+  function bounded(command) {
+    const lock = Quickshell.env("XDG_RUNTIME_DIR") + "/vieitesss.battery.lock"
+    return ["flock", "-w", String(timeLimit * 1.5), lock,
+      "timeout", "-s", "KILL", String(timeLimit)].concat(command)
+  }
+
   // Never overlaps a read or a switch: a reading taken before a switch would
   // undo it.
   function refresh() {
@@ -103,7 +118,7 @@ Scope {
 
   function switchLongLife(on) {
     switcher.wanted = on
-    switcher.command = ["omarchy-battery-limit", on ? "on" : "off"]
+    switcher.command = bounded(["omarchy-battery-limit", on ? "on" : "off"])
     switcher.running = true
   }
 
@@ -133,7 +148,7 @@ Scope {
 
   Process {
     id: reader
-    command: [Qt.resolvedUrl("read.sh").toString().replace(/^file:\/\//, "")]
+    command: root.bounded([Qt.resolvedUrl("read.sh").toString().replace(/^file:\/\//, "")])
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.take(text) }
     onExited: root.runQueued()
   }
@@ -148,7 +163,7 @@ Scope {
   }
 
   Timer {
-    interval: 30000
+    interval: root.readingInterval
     running: true
     repeat: true
     onTriggered: root.refresh()
