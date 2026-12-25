@@ -14,6 +14,8 @@ QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner \
 mkdir -p "$work_root/bin" "$work_root/config" "$work_root/home" "$work_root/run" "$work_root/fake"
 chmod 700 "$work_root/run"
 cp -- "$repo_root/tests/battery/driver.qml" "$work_root/config/shell.qml"
+# What BarWidget.qml imports as qs.Commons and qs.Ui.
+ln -s /usr/share/omarchy/shell/Commons /usr/share/omarchy/shell/Ui "$work_root/config/"
 
 # Answers the plugin's two property reads: the battery's five, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
@@ -73,8 +75,9 @@ output=$(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME \
     QT_QPA_PLATFORM=offscreen timeout 60 quickshell -p "$work_root/config" --no-color 2>&1)
 printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
 
+# The driver makes one save fail on purpose; any other warning from the plugin counts.
 if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
-    || grep -F "$repo_root" <<< "$output" | grep -qE 'WARN|ERROR'; then
+    || grep -F "$repo_root" <<< "$output" | grep -v 'Write of .*/hold failed' | grep -qE 'WARN|ERROR'; then
     printf '%s\n' "$output" >&2
     failed=1
 fi

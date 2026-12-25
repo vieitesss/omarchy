@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 
 // Drives the plugin's real Service.qml against the fakes that
 // tests/battery.test.sh puts on PATH, and prints one ok / not ok line per check.
@@ -78,11 +79,29 @@ ShellRoot {
     start(options, dir)
   }
 
+  // The bar widget showing a made-up service.
+  Item { id: stage }
+  function widget(values) {
+    var component = Qt.createComponent("file://" + Quickshell.env("PLUGIN_DIR") + "/BarWidget.qml")
+    if (component.status !== Component.Ready) console.log("not ok - widget loads: " + component.errorString())
+    return component.createObject(stage, { service: Object.assign({
+      ready: true, status: "idle", level: 80, watts: 0, health: 95, cycles: 1, hold: true, paused: false,
+      readFailed: false, switchFailed: false, saveFailed: false, refresh: () => {}
+    }, values) })
+  }
+  function barText(status) { return widget({ status: status }).children[0].text }
+
   function idle() { return service.ready && !service.busy }
 
   // Each step acts, then its checks run once until() holds: by default, once
   // the service is idle again.
   function step(act, checks, until) { steps.push({ act: act, checks: checks, until: until || idle }) }
+
+  Process { id: chmod }
+  function setStateDirMode(mode) {
+    chmod.command = ["chmod", mode, Quickshell.env("HOME") + "/.local/state/vieitesss.battery"]
+    chmod.running = true
+  }
 
   // Lets the slow call land after a restarted service had time to act too early.
   Timer { id: landSoon; interval: 200; onTriggered: root.write(slowFile, "") }
@@ -274,5 +293,41 @@ ShellRoot {
     holding({ level: 93, limit: "once" })
     step(() => { failCalls(true); service.setHold(false) }, () => check("ending a full charge fails", service.switchFailed, true))
     step(() => { failCalls(false); restart() }, () => check("ending it is retried after a restart", [calls(), limit()], [["off"], "off"]))
+
+    // A state folder that cannot be written.
+    holding({ level: 93, limit: "on" })
+    step(() => setStateDirMode("500"), () => {}, () => !chmod.running)
+    step(() => service.setHold(false), () => {
+      check("a setting that cannot be saved is reported", service.saveFailed, true)
+      check("the switch-off still works", limit(), "off")
+    })
+    step(() => setStateDirMode("700"), () => {}, () => !chmod.running)
+    step(() => service.setHold(true), () => check("the report clears once a setting is saved", service.saveFailed, false))
+
+    // Changes while a switch is running.
+    step(slowOn, () => {}, onRunning)
+    step(() => service.refresh(), () => check("a refresh waits for the running switch", service.refreshQueued, true), () => true)
+    step(() => write(slowFile, ""), () => check("the refresh is done after it", [limit(), service.refreshQueued], ["on", false]))
+    step(() => { battery({ level: 93 }); service.refresh() }, () => {})
+    step(slowOn, () => {}, onRunning)
+    step(() => { service.setHold(false); write(slowFile, "") }, () => {
+      check("switching off during a slow call ends with Long Life off", [calls(), limit()], [["off"], "off"])
+      check("the switch is off after it", service.hold, false)
+    })
+
+    // Readings nobody asked for.
+    step(() => { battery({ level: 70 }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
+    step(() => restart({ readingInterval: 100 }), () => {})
+    step(() => battery({ level: 71 }), () => check("a reading is taken every interval", service.level, 71), () => service.level === 71)
+    step(() => restart(), () => {
+      check("a read and a switch both end within the reading interval",
+        2 * 1000 * 2.5 * service.timeLimit < service.readingInterval && service.readingInterval === 30000, true)
+    })
+
+    step(() => {}, () => {
+      check("the bar tells not charging from on battery", barText("idle") !== barText("battery"), true)
+      check("the panel says a setting was not saved", widget({ saveFailed: true }).errorText,
+        "Could not save the hold setting. It may change back after a restart.")
+    })
   }
 }
