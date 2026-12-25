@@ -106,7 +106,7 @@ ShellRoot {
   FakeBar { id: sideBar; vertical: true }
   FakeBar { id: topBar }
   // A label of the bar's own, as its other widgets have.
-  Component { id: plainLabel; WidgetButton { bar: topBar; text: "80%"; height: implicitHeight } }
+  Component { id: plainLabel; WidgetButton { text: "80%"; height: implicitHeight } }
 
   // Where the last text of an item is written, from the top of the item.
   function baseline(item) {
@@ -354,7 +354,7 @@ ShellRoot {
         topBar.fontFamily = font
         for (let size = 8; size <= 24; size++) {
           Commons.Style.applyShellValues({ "font.base-size": size })
-          const label = plainLabel.createObject(stage)
+          const label = plainLabel.createObject(stage, { bar: topBar })
           const shown = widget({}, topBar)
           shown.height = shown.implicitHeight
           if (baseline(label) !== baseline(shown)) uneven.push(font + " " + size + ": " + baseline(label) + ", " + baseline(shown))
