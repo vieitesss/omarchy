@@ -1,0 +1,11 @@
+# source|~/destination
+hypr/autostart.lua|~/.config/hypr/autostart.lua
+hypr/bindings.lua|~/.config/hypr/bindings.lua
+omarchy/shell.json|~/.config/omarchy/shell.json
+omarchy/shell.toml|~/.config/omarchy/shell.toml
+omarchy/defaults/agent|~/.config/omarchy/defaults/agent
+omarchy/defaults/dictation|~/.config/omarchy/defaults/dictation
+omarchy/branding/screensaver.txt|~/.config/omarchy/branding/screensaver.txt
+omarchy/hooks/theme-set.d/10-owe-sync|~/.config/omarchy/hooks/theme-set.d/10-owe-sync
+omarchy/plugins/vieitesss.lock|~/.config/omarchy/plugins/vieitesss.lock
+omarchy/plugins/vieitesss.paths|~/.config/omarchy/plugins/vieitesss.paths
