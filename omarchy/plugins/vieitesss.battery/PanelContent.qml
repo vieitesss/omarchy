@@ -39,10 +39,15 @@ PanelKeyCatcher {
   onLimitOfferedChanged: if (!limitOffered && cursor === "limit") moveTo("range")
 
   // The keyboard cursor: on the charge limit's button, on a range or on the charts.
+  // Nowhere until an arrow key is pressed, and again once the panel closes.
   property string cursor: ""
   property int rangeCursor: 0
 
   implicitHeight: column.implicitHeight
+
+  // The panel stays loaded while it is closed.
+  readonly property bool opened: widget.opened
+  onOpenedChanged: if (!opened) moveTo("")
 
   onMoveRequested: (dx, dy) => {
     if (cursor === "") return moveTo("range")
@@ -57,7 +62,11 @@ PanelKeyCatcher {
   }
   onActivateRequested: {
     if (cursor === "range") reader.range = ranges[rangeCursor]
-    else if (cursor === "limit") service.changeLimit()
+    else if (cursor === "limit") {
+      // A held key asks again and again, and must press only once.
+      moveTo("")
+      service.changeLimit()
+    }
   }
   onCloseRequested: widget.close()
   onTabRequested: direction => widget.switchPanel(direction)

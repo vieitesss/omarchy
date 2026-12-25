@@ -114,7 +114,7 @@ fi
 # omarchy-battery-limit.
 plugin="$repo_root/omarchy/plugins/vieitesss.battery"
 allowed=$(sort <<'LINES'
-PanelContent.qml:else if (cursor === "limit") service.changeLimit()
+PanelContent.qml:service.changeLimit()
 PanelContent.qml:onClicked: root.service.changeLimit()
 Service.qml:changer.command = bounded(["omarchy-battery-limit", limit === "on" ? "once" : "on"], changeTimeLimit)
 Service.qml:changer.running = true
