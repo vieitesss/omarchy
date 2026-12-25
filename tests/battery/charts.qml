@@ -117,6 +117,7 @@ ShellRoot {
   function find(wanted, item) {
     return Array.from((item || content).children).reduce((all, child) => all.concat(find(wanted, child)), wanted(item || content) ? [item || content] : [])
   }
+  function chart(metric) { return find(item => item.metric === metric)[0] }
 
   // Seconds from the start and the end of the range to the samples nearest to them.
   function edges() {
@@ -193,6 +194,7 @@ ShellRoot {
     step(() => { history.range = "all" }, () => {
       content.pointed = 0
       check("over a year of history, the time pointed at has its year", find(item => /\d:\d\d$/.test(item.text || "")).map(item => item.text), ["22 Oct 2024 21:07"])
+      check("a slot with charging and running down says which power is which", chart("power").value, "Charging 45.0 W · On battery 12.5 W")
     })
     picture("everything-years-pointed")
 
