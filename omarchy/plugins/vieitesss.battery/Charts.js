@@ -2,6 +2,7 @@
 
 // Samples are a minute apart, or up to 90 seconds when a reading lands late.
 // Further apart than this, the laptop was asleep or off, or nothing was saved.
+// thin.sh makes no slot shorter than this.
 var GAP_SECONDS = 120
 
 // Fewer slots with samples than this would look like an empty chart.

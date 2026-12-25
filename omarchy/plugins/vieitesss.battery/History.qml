@@ -13,7 +13,7 @@ Scope {
   property bool active: false
   // "day", "week", "month" or "all".
   property string range: "day"
-  // How many slots of time the charts can show side by side.
+  // The most slots of time the charts can show side by side.
   property int slots: 0
 
   // The latest history read, as Charts.parse() gives it, or null.

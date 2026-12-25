@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Prints the battery history between two Unix times, thinned to a number of
-# equal slots. Only reads, and takes no lock: a month that record.sh compresses
-# meanwhile is found under one name, the other, or both.
-# Usage: thin.sh <history folder> <from, or 0 for the oldest sample> <to> <slots>
+# Prints the battery history between two Unix times, thinned to equal slots,
+# as many as asked for unless they would be too short. Only reads, and takes no
+# lock: a month that record.sh compresses meanwhile is found under one name, the
+# other, or both.
+# Usage: thin.sh <history folder> <from, or 0 for the oldest sample> <to> <most slots>
 #
 # The first line is "from,to,slots" and the last one "end", so output that was
 # cut short can be told. Between them, one line per slot with samples:
@@ -22,6 +23,9 @@ from=$2
 to=$3
 slots=$4
 design_wh=70
+# As GAP_SECONDS in Charts.js: in a shorter slot, samples with no gap between them
+# could leave an empty one, which would look like a gap.
+shortest_slot=120
 
 # A whole line with believable values; anything else is damaged. Checked by
 # grep, as awk takes seconds to match a year of lines.
@@ -121,6 +125,8 @@ if [ "$from" -eq 0 ]; then
     done
     from=${oldest:-$to}
 fi
+most=$(((to - from) / shortest_slot))
+((slots <= most)) || slots=$((most > 0 ? most : 1))
 
 # The months are read at the same time, or a year would take too long.
 totals=()

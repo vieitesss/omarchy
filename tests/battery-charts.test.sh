@@ -105,7 +105,7 @@ check "a short history without gaps has samples in every slot" \
 check "a short history still has all the detail there is" "$(($(wc -l < "$work_root/young") > 50))" 1
 
 # No history.
-nothing=$(lines "$february,$february,5" end)
+nothing=$(lines "$february,$february,1" end)
 fresh
 check "an empty folder has no slots" "$("$thin" "$history" 0 "$february" 5)" "$nothing"
 check "a missing folder has no slots" "$("$thin" "$history/none" 0 "$february" 5)" "$nothing"
