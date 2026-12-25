@@ -236,12 +236,15 @@ ShellRoot {
     ;[
       [80, "on", "held"], [96, "on", "held"], [100, "on", "idle"],
       [80, "off", "idle"], [96, "off", "idle"], [100, "off", "idle"],
-      [80, "once", "idle"], [96, "once", "idle"], [100, "once", "idle"]
+      [80, "once", "charging"], [96, "once", "charging"], [100, "once", "idle"]
     ].forEach(row => {
       var name = row[0] + "% with the limit " + row[1]
       step(() => { battery({ level: row[0], state: 5, limit: row[1] }); service.refresh() }, () => check("charger in, " + name, service.status, row[2]))
       step(() => { battery({ level: row[0], state: 2, limit: row[1], onBattery: true }); service.refresh() }, () => check("on battery, " + name, service.status, "battery"))
     })
+
+    // Any other state is taken at its word during a once.
+    step(() => { battery({ level: 80, state: 0, limit: "once" }); service.refresh() }, () => check("an unknown state during a once is not charging", service.status, "idle"))
 
     // Every key of the real panel on the real service, for the same check.
     var opened = null

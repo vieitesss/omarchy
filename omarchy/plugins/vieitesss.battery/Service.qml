@@ -40,10 +40,13 @@ Scope {
   // UPower's numbers for the battery's State.
   readonly property int stateCharging: 1
   readonly property int stateFull: 4
+  readonly property int stateWaiting: 5
 
   readonly property string status: {
     if (onBattery) return "battery"
     if (deviceState === stateCharging) return "charging"
+    // UPower can say it waits for half a minute after a once has begun to charge.
+    if (limit === "once" && deviceState === stateWaiting && level < 100) return "charging"
     // A battery held below 100% can report full too.
     if (longLife && level < 100) return "held"
     return deviceState === stateFull ? "full" : "idle"
