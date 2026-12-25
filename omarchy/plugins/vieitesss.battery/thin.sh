@@ -34,11 +34,10 @@ sample="[0-9]{10},(100|[0-9]{1,2}$decimals),[0-9]{1,3}$decimals,([0-9]{1,3}$deci
 
 # Runs an awk program on the samples of a month that are within the range, each
 # one once. The .csv goes first: record.sh removes it only once the .gz is
-# there. The line ends added after a file close a last line that was cut off.
+# there. The line between the two is added after grep, so no file can hold it.
 each_sample() {
     local month=$1 program=$2
-    { cat -- "$month.csv"; printf '\nagain\n'; gzip -dc -- "$month.csv.gz"; echo; } 2> /dev/null \
-        | grep -aE "^($sample|again)$" \
+    { grep -aE "^$sample$" -- "$month.csv"; echo again; gzip -dc -- "$month.csv.gz" | grep -aE "^$sample$"; } 2> /dev/null \
         | awk -F, -v month="$month" -v from="$from" -v to="$to" -v slots="$slots" '
             BEGIN {
                 split(month, part, "-")
