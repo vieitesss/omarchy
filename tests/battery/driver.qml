@@ -2,6 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import qs.Commons as Commons
+import qs.Ui
 
 // Drives the plugin's real Service.qml against the fakes that
 // tests/battery.test.sh puts on PATH, and prints one ok / not ok line per check.
@@ -64,41 +66,52 @@ ShellRoot {
 
   // The bar widget on a service, the real one or a made-up one.
   Item { id: stage }
-  function widgetOn(service) {
+  function widgetOn(service, bar) {
     var component = Qt.createComponent("file://" + Quickshell.env("PLUGIN_DIR") + "/BarWidget.qml")
     if (component.status !== Component.Ready) console.log("not ok - widget loads: " + component.errorString())
-    return component.createObject(stage, { service: service })
+    return component.createObject(stage, { service: service, bar: bar || null })
   }
-  function widget(values) {
+  function widget(values, bar) {
     return widgetOn(Object.assign({
       ready: true, status: "idle", level: 80, watts: 0, health: 95, cycles: 1,
       readFailed: false, recordingSince: 0, recordFailed: false, refresh: () => {}
-    }, values))
+    }, values), bar)
   }
   // What the bar shows, in order: the glyphs, then the percentage. Glyphs are
   // measured by an OpticalGlyph, which holds a Text of its own.
-  function drawn(item) {
+  function drawnItems(item) {
     if (!item.visible) return []
-    if (item.text !== undefined && (item.paintedSize !== undefined || item.font !== undefined)) return [item.text]
-    return Array.from(item.children).reduce((all, child) => all.concat(drawn(child)), [])
+    if (item.text !== undefined && (item.paintedSize !== undefined || item.font !== undefined)) return item.text === "" ? [] : [item]
+    return Array.from(item.children).reduce((all, child) => all.concat(drawnItems(child)), [])
   }
+  function drawn(item) { return drawnItems(item).map(shown => shown.text) }
   function bar(status, level) {
     const shown = widget({ status: status, level: level })
     const texts = drawn(shown.children[0])
     shown.destroy()
-    return texts.filter(text => text !== "").join(" ")
+    return texts.join(" ")
   }
 
-  // What the widget needs of a bar on the left or right edge.
-  QtObject {
-    id: sideBar
-    property bool vertical: true
-    property int barSize: 28
+  // What the widget needs of a bar: one on the left or right edge, one at the top.
+  component FakeBar: QtObject {
+    property bool vertical: false
+    property int barSize: vertical ? 28 : Commons.Style.bar.sizeHorizontal
     property string fontFamily: "monospace"
     property color barForeground: "white"
     property color urgent: "red"
     property var shell: null
+    property bool foregroundAnimationEnabled: true
     function hideTooltip(item) {}
+  }
+  FakeBar { id: sideBar; vertical: true }
+  FakeBar { id: topBar }
+  // A label of the bar's own, as its other widgets have.
+  Component { id: plainLabel; WidgetButton { bar: topBar; text: "80%"; height: implicitHeight } }
+
+  // Where the last text of an item is written, from the top of the item.
+  function baseline(item) {
+    const text = drawnItems(item).pop()
+    return text.mapToItem(item, 0, text.baselineOffset).y
   }
 
   function idle() { return service.ready && !service.busy() }
@@ -358,12 +371,28 @@ ShellRoot {
       }
       check("no two states look the same at any level", alike, [])
       const unknown = widget({ ready: false })
-      check("before the first reading the bar shows only an unknown battery", drawn(unknown.children[0]).filter(text => text !== ""), ["󰂑"])
-      const upright = widget({ status: "held", level: 80 })
-      upright.bar = sideBar
-      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]).filter(text => text !== ""), ["󰂂", "󰌾", "80"])
+      check("before the first reading the bar shows only an unknown battery", drawn(unknown.children[0]), ["󰂑"])
+      const upright = widget({ status: "held", level: 80 }, sideBar)
+      check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󰌾", "80"])
       const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
       check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
+
+      const uneven = []
+      for (const font of ["JetBrainsMono Nerd Font", "Terminess Nerd Font Mono"]) {
+        topBar.fontFamily = font
+        for (let size = 8; size <= 24; size++) {
+          Commons.Style.applyShellValues({ "font.base-size": size })
+          const label = plainLabel.createObject(stage)
+          const shown = widget({}, topBar)
+          shown.height = shown.implicitHeight
+          if (baseline(label) !== baseline(shown)) uneven.push(font + " " + size + ": " + baseline(label) + ", " + baseline(shown))
+          label.destroy()
+          shown.destroy()
+        }
+      }
+      Commons.Style.applyShellValues({})
+      check("the percentage is on the line of the bar's other labels at every font size", uneven, [])
+
       check("the tooltip names the state", ["battery", "charging", "held", "full", "idle"].map(status => widget({ status: status }).children[0].tooltipText),
         ["80% · On battery", "80% · Charging", "80% · Held", "80% · Full", "80% · Not charging"])
 
