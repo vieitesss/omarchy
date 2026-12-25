@@ -151,7 +151,7 @@ check "both languages have the same texts" \
     "$(grep -o '^  "[^"]*"' "$plugin/i18n/es.json")" "$(grep -o '^  "[^"]*"' "$plugin/i18n/en.json")"
 
 # As in battery.test.sh.
-mkdir -p "$work_root/config/Ui" "$work_root/run" "$work_root/state/history" "$work_root/new/history" "$work_root/young-panel/history" "$work_root/none"
+mkdir -p "$work_root/config/Ui" "$work_root/run" "$work_root/state/history" "$work_root/new/history" "$work_root/young-panel/history" "$work_root/years/history" "$work_root/none"
 chmod 700 "$work_root/run"
 # Its history is a file.
 mkdir "$work_root/unreadable"; touch "$work_root/unreadable/history"
@@ -165,6 +165,10 @@ TZ=UTC awk -v now="$now" -v days="${pictures:+360}${pictures-40}" -v folder="$wo
 gzip "$work_root/state/history/2026-11.csv"
 TZ=UTC awk -v now="$now" -v days=0.003 -v folder="$work_root/new/history" -f "$repo_root/tests/battery/history.awk"
 TZ=UTC awk -v now="$now" -v days=0.0833 -v awake=1 -v folder="$work_root/young-panel/history" -f "$repo_root/tests/battery/history.awk"
+# Every 100 days for 800 days, a minute of charging and one of running down.
+for ((time = now - 800 * 86400; time <= now; time += 100 * 86400)); do
+    lines "$time,50,33.5,45,1,1,66.5,274,0" "$((time + 60)),50,33.5,12.5,2,0,66.5,274,0" >> "$work_root/years/history/$(TZ=UTC date -d "@$time" +%Y-%m).csv"
+done
 
 # Runs the driver with a theme and a language, and passes on its checks.
 panel() {

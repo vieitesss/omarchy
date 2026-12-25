@@ -113,6 +113,11 @@ ShellRoot {
     }
   }
 
+  // The items of the panel for which `wanted` holds.
+  function find(wanted, item) {
+    return Array.from((item || content).children).reduce((all, child) => all.concat(find(wanted, child)), wanted(item || content) ? [item || content] : [])
+  }
+
   // Seconds from the start and the end of the range to the samples nearest to them.
   function edges() {
     const rows = history.result.rows
@@ -182,6 +187,14 @@ ShellRoot {
       check("a short history without gaps shows none", [history.result.slots > 50, blank], [true, []])
     })
     picture("everything-two-hours")
+
+    // Eight hundred days.
+    step(() => open("years"), () => {})
+    step(() => { history.range = "all" }, () => {
+      content.pointed = 0
+      check("over a year of history, the time pointed at has its year", find(item => /\d:\d\d$/.test(item.text || "")).map(item => item.text), ["22 Oct 2024 21:07"])
+    })
+    picture("everything-years-pointed")
 
     // Nothing to draw.
     const messages = {}

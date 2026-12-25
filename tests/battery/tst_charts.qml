@@ -53,8 +53,8 @@ TestCase {
         times: [at(2026, 0, 27), at(2026, 0, 30)] },
       { tag: "ten minutes", from: at(2026, 0, 31, 14, 21), to: at(2026, 0, 31, 14, 31), format: "HH:mm",
         times: [at(2026, 0, 31, 14, 22), at(2026, 0, 31, 14, 24), at(2026, 0, 31, 14, 26), at(2026, 0, 31, 14, 28), at(2026, 0, 31, 14, 30)] },
-      { tag: "a year", from: at(2026, 0, 10), to: at(2027, 0, 10), format: "MMM yy",
-        times: [2, 4, 6, 8, 10, 12].map(month => at(2026, month, 1)) }
+      { tag: "a year", from: at(2026, 0, 10), to: at(2027, 0, 10), format: "MMM yyyy",
+        times: [3, 6, 9, 12].map(month => at(2026, month, 1)) }
     ]
   }
   function test_time_ticks(row) {
