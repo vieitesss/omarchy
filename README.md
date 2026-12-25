@@ -119,7 +119,7 @@ run `omarchy-battery-limit on`. If you restart the shell while the button says
 "Changing…", check the limit with `omarchy-battery-limit status`.
 
 There is no button with a limit you turned off yourself, nor while the battery
-cannot be read.
+cannot be read, unless a failed press may have left the limit off.
 
 ### Time left
 
