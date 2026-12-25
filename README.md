@@ -146,6 +146,8 @@ last day, week (7 days), month (30 days) or everything.
 By keyboard, the arrows or `h` `j` `k` `l` move between the charge button, the
 ranges and the charts, and along the charts; `Enter` presses the button or picks
 a range, `Tab` goes to the next panel and `Esc` closes.
+A press takes the cursor off the button, so that a held key presses once; the
+arrows bring it back.
 
 `thin.sh` reads the files, only while the panel is open and for at most 5
 seconds. It leaves out damaged lines, and reads a sample that is in both files

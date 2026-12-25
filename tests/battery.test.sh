@@ -31,23 +31,37 @@ esac
 FAKE
 
 # Stands in for Omarchy's charge limit command, which would switch the real
-# battery. Changing it can hang or fail; asking for it always answers.
+# battery. Changing it can hang or fail. Asking for it can hang with the answer
+# already taken. "hang" can name one thing of each at once.
 cat > "$work_root/bin/omarchy-battery-limit" <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$FAKE_DIR/limit-calls"
+hangs() { [[ " $(cat "$FAKE_DIR/hang") " = *" $1 "* ]]; }
 case "$*" in
-    status) cat "$FAKE_DIR/limit" ;;
+    status)
+        answer=$(cat "$FAKE_DIR/limit")
+        if hangs status; then echo yes > "$FAKE_DIR/hung"; fi
+        while hangs status; do sleep 0.01; done
+        printf '%s' "$answer" ;;
     once | on)
         trap '' TERM
-        if [ "$(cat "$FAKE_DIR/hang")" = limit ]; then echo yes > "$FAKE_DIR/hung"; fi
-        while [ "$(cat "$FAKE_DIR/hang")" = limit ]; do sleep 0.01; done
-        [ "$(cat "$FAKE_DIR/hang")" != limit-fails ] || exit 1
+        if hangs limit; then echo yes > "$FAKE_DIR/hung"; fi
+        while hangs limit; do sleep 0.01; done
+        ! hangs limit-fails || exit 1
         printf '%s' "$*" > "$FAKE_DIR/limit" ;;
     *) exit 2 ;;
 esac
 FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
 touch "$work_root/fake/hang"
+
+# Bash calls this for a command that is not on PATH, which here is any that the
+# plugin's scripts do not need. It notes the ones that a script hides or ignores too.
+command_not_found_handle() {
+    echo "unexpected command: $*" >> "$FAKE_DIR/unexpected"
+    return 127
+}
+export -f command_not_found_handle
 
 # Hangs in place of the first command record.sh runs, until it is killed or let go.
 cat > "$work_root/bin/mkdir" <<'FAKE'
@@ -100,7 +114,7 @@ fi
 # Only the user's press of the panel's button may change charging. The driver
 # pressed it exactly these times, and opened, moved, refreshed and restarted
 # everything else.
-presses="once on once once once on once once on on once"
+presses="once on once once once on once once on on once once"
 changes=$(grep -vx status "$work_root/fake/limit-calls" | paste -sd ' ')
 if [ "$changes" = "$presses" ]; then
     echo "ok - the charge limit changes once for each press, and never without one"
@@ -108,25 +122,85 @@ else
     printf 'not ok - the charge limit changes once for each press, and never without one\n  it ran:   %s\n  expected: %s\n' "$changes" "$presses"
     failed=1
 fi
-# No file has another way to, even one the driver does not reach: these are all
-# the lines that name a charge setting or lead to the command, from the button's
-# click and its key. "omarchy battery limit" is the same command as
-# omarchy-battery-limit.
+# No file has another way to, even one the driver does not reach. These are all
+# the lines, comments aside, that start a process or load what can (imports,
+# scripts, paths of programs), that press the button or lead to it, or that name
+# a charge setting. Read a new line here before adding it: only the button's
+# click and its key may change charging.
+# What the scripts run besides is held to the commands on the test's PATH, above.
 plugin="$repo_root/omarchy/plugins/vieitesss.battery"
+starts='^[[:space:]]*import\>|Process|\<running\>|[Cc]ommand|[Ee]xec|[Dd]etached|\<run\(|openUrl|create(Qml|Component)|FileView|setText|Socket|\.sh\>|\<bounded\(|\<eval\>|\<system\(|/(usr|bin|sbin|opt|sys|proc|home)\>'
+presses_it='[Cc]lick|[Pp]ressed|[Aa]ctivate|changeLimit|\<changer\>|limitButton|"limit"'
+settings='battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_(control|types|behaviour)'
 allowed=$(sort <<'LINES'
-PanelContent.qml:service.changeLimit()
+BarWidget.qml:import qs.Commons
+BarWidget.qml:import qs.Commons as Commons
+BarWidget.qml:import qs.Ui
+BarWidget.qml:import QtQuick
+BarWidget.qml:onPressed: root.opened = !root.opened
+BarWidget.qml:running: root.service === null && root.bar !== null
+HistoryChart.qml:import "Charts.js" as Charts
+HistoryChart.qml:import qs.Commons
+HistoryChart.qml:import qs.Commons as Commons
+HistoryChart.qml:import QtQuick
+History.qml:if (reader.busy) reader.running = false
+History.qml:import "Charts.js" as Charts
+History.qml:import QtQuick
+History.qml:import Quickshell
+History.qml:import Quickshell.Io
+History.qml:Process {
+History.qml:reader.command = ["timeout", "-s", "KILL", String(timeLimit), Qt.resolvedUrl("thin.sh").toString().replace(/^file:\/\//, ""),
+History.qml:reader.running = true
+History.qml:running: root.active
+PanelContent.qml:const stops = [limitOffered ? "limit" : "", "range", charted ? "charts" : ""].filter(stop => stop !== "")
+PanelContent.qml:else if (cursor === "limit") {
+PanelContent.qml:hasCursor: root.cursor === "limit"
+PanelContent.qml:id: limitButton
+PanelContent.qml:implicitHeight: Math.max(title.implicitHeight, limitButton.implicitHeight)
+PanelContent.qml:import "Charts.js" as Charts
+PanelContent.qml:import qs.Commons
+PanelContent.qml:import qs.Commons as Commons
+PanelContent.qml:import qs.Ui
+PanelContent.qml:import QtQuick
+PanelContent.qml:objectName: "limitButton"
+PanelContent.qml:onActivateRequested: {
 PanelContent.qml:onClicked: root.service.changeLimit()
-Service.qml:changer.command = bounded(["omarchy-battery-limit", nextLimit], changeTimeLimit)
-Service.qml:changer.running = true
-Service.qml:function changeLimit() {
-Service.qml:id: changer
+PanelContent.qml:onLimitOfferedChanged: if (!limitOffered && cursor === "limit") moveTo("range")
+PanelContent.qml:service.changeLimit()
 read.sh:busctl --system --json=short get-property "$upower" /org/freedesktop/UPower "$upower" OnBattery
 read.sh:busctl --system --json=short get-property "$upower" /org/freedesktop/UPower/devices/battery_BAT0 "$upower.Device" \
 read.sh:limit=$(omarchy-battery-limit status)
+read.sh:#!/usr/bin/env bash
+record.sh:#!/usr/bin/env bash
+Service.qml:change = "command"
+Service.qml:changer.command = bounded(["omarchy-battery-limit", nextLimit], changeTimeLimit)
+Service.qml:changer.running = true
+Service.qml:command: root.bounded([root.script("read.sh")])
+Service.qml:.concat(bounded([script("record.sh"), stateDir + "/history", sample.map(shortest).join(",")]))
+Service.qml:function bounded(command, seconds) { return ["timeout", "-s", "KILL", String(seconds || timeLimit)].concat(command) }
+Service.qml:function busy() { return reader.running || refreshQueued }
+Service.qml:function changeLimit() {
+Service.qml:function recording() { return recorder.running }
+Service.qml:id: changer
+Service.qml:if (recorder.running) {
+Service.qml:if (!refreshQueued) reader.running = true
+Service.qml:import QtQuick
+Service.qml:import Quickshell
+Service.qml:import Quickshell.Io
+Service.qml:import Quickshell.Services.UPower
+Service.qml:Process {
+Service.qml:Process {
+Service.qml:Process {
+Service.qml:recorder.command = ["flock", "-w", String(timeLimit * 1.5), Quickshell.env("XDG_RUNTIME_DIR") + "/vieitesss.battery.history.lock"]
+Service.qml:recorder.running = true
+Service.qml:refreshQueued = reader.running
+Service.qml:running: true
+thin.sh:exec {fd}< <(each_sample "$month" "$total_slots")
+thin.sh:#!/usr/bin/env bash
 LINES
 )
-found=$(cd "$plugin" && grep -rE 'battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_(control|types|behaviour)|\<changeLimit\>|\<changer\>' . \
-    | sed 's/^\.\///; s/:[[:space:]]*/:/' | sort)
+found=$(cd "$plugin" && grep -rE "$starts|$presses_it|$settings" . \
+    | sed 's/^\.\///; s/:[[:space:]]*/:/' | grep -vE '^[^:]*:(//|#[^!])' | sort)
 if [ "$found" = "$allowed" ]; then
     echo "ok - no file of the plugin can change a charge setting without a press"
 else

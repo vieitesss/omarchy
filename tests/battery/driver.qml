@@ -359,6 +359,19 @@ ShellRoot {
     }, () => {
       check("a panel opened again has no cursor, so Enter does nothing", [contentOf(panel).cursor, changes()], ["", "once on once once once on"])
     }, changed)
+    step(() => {
+      toButton()
+      contentOf(panel).tabRequested(1)
+      contentOf(panel).tabRequested(-1)
+      named("limitButton", contentOf(panel)).hovered(true)
+      named("limitButton", contentOf(panel)).hovered(false)
+      write(hangFile, "history")
+      contentOf(panel).history.timeLimit = 0.1
+      contentOf(panel).history.read()
+    }, () => {
+      write(hangFile, "")
+      check("moving on with Tab, pointing at the button and a failed history change nothing", [service.canChangeLimit, changes()], [true, "once on once once once on"])
+    }, () => contentOf(panel).history.failed && changed())
 
     // Unplugged with the keys on the button.
     step(() => { toButton(); battery({ limit: "on", onBattery: true }); service.refresh() }, () => {
@@ -412,6 +425,15 @@ ShellRoot {
     step(() => write(limitFile, "off"), () => check("a limit left off is offered at once", shownIn(panel, "limitButton"), stop), changed)
     step(() => { write(hangFile, ""); battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere ends that", shownIn(panel, "limitButton"), stop))
     step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and off after it is the user's own", shownIn(panel, "limitButton"), null))
+
+    // A reading that saw the limit on, before the press left it off, and ends after it.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => {})
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
+    step(() => { write(hungFile, ""); write(hangFile, "limit status"); service.refresh() }, () => {}, hung)
+    step(() => { write(limitFile, "off"); write(hangFile, "limit-fails status") }, () => {}, () => service.change === "reading")
+    step(() => write(hangFile, ""), () => {
+      check("a reading from before the press failed does not hide that the limit is off", [service.limit, shownIn(panel, "limitButton")], ["off", stop])
+    }, changed)
     step(() => {}, () => { panel.destroy() })
 
     // A reading that hangs. Its time limit is shortened to keep this quick.
@@ -461,6 +483,7 @@ ShellRoot {
     step(() => restart(), () => {
       check("a reading ends within the reading interval",
         1000 * service.timeLimit < service.readingInterval && service.readingInterval === 30000, true)
+      check("a press is stopped after 10 seconds", service.changeTimeLimit, 10)
     })
 
     // History, with the clock set by hand.
