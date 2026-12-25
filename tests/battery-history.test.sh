@@ -109,7 +109,7 @@ for broken in 'exit 1' 'case $1 in -d*) exec /usr/bin/gzip "$@" ;; *) echo rubbi
     fresh
     "$record" "$history" "$january,$values" > /dev/null
     PATH="$work_root/bin:$PATH" "$record" "$history" "$february,$values" > /dev/null 2>&1
-    check "a failed compression is reported" "$?" 1
+    check "a failed compression does not say the sample was not saved" "$?" 0
     check "a failed compression keeps the month" \
         "$(ls -A "$history"; cat "$history/2026-01.csv")" "$(lines 2026-01.csv 2026-02.csv "$header" "$january,$values")"
     check "a failed compression keeps the new sample" "$(tail -n 1 "$history/2026-02.csv")" "$february,$values"
@@ -139,6 +139,66 @@ check "the sample, the compressed month and its name are on the disk before the 
     "$(grep -E '^(sync|ln|rm --|[0-9])' "$LOG")" \
     "$(lines "sync -- 2026-02.csv" "$february,$values" "sync -- .compressing" \
         "ln -- .compressing 2026-01.csv.gz" "sync -- ." "rm -- 2026-01.csv")"
+
+# Whichever command fails, no sample is lost, and the exit code tells whether
+# the new one was saved. Both months end in a cut-off line.
+old=("$((january - 60)),$values" "$january,$values" "$february,$values")
+new="$((february + 60)),$values"
+two_cut_months() {
+    fresh
+    mkdir -p "$history"
+    { lines "$header" "${old[@]:0:2}"; printf 17699; } > "$history/2026-01.csv"
+    { lines "$header" "${old[2]}"; printf 17699; } > "$history/2026-02.csv"
+}
+two_cut_months
+spied "$history" "$new" > /dev/null
+mapfile -t commands < <(sort -u "$LOG" | grep -v '^[0-9]')
+check "commands were found to fail" "$((${#commands[@]} > 10))" 1
+for command in "${commands[@]}"; do
+    two_cut_months
+    cp "$history/2026-02.csv" "$work_root/before"
+    FAILS=$command spied "$history" "$new" > /dev/null
+    code=$?
+    expected=("${old[@]}" "$new")
+    # Written, but maybe not on the disk: reported too.
+    if [ "$code" -ne 0 ] && [ "$command" != "sync -- 2026-02.csv" ]; then
+        expected=("${old[@]}")
+        check "the month is left as it was when '$command' fails" \
+            "$(cat "$history/2026-02.csv")" "$(cat "$work_root/before")"
+    fi
+    check "no sample is lost when '$command' fails" \
+        "$(for file in "$history"/2026-*; do gzip -dcf -- "$file"; echo; done | grep -E ',0$' | sort -u)" \
+        "$(lines "${expected[@]}")"
+done
+
+# A damaged last line, which bash would read as an octal number.
+fresh
+mkdir -p "$history"
+lines "$header" "0899,$values" > "$history/2026-01.csv"
+since=$("$record" "$history" "$january,$values" 2> /dev/null)
+check "a last line starting with 0 does not stop recording" "$(tail -n 1 "$history/2026-01.csv")" "$january,$values"
+check "a damaged time is not taken for the start" "$since" "$january"
+
+# Finished months that cannot be read.
+fresh
+mkdir -p "$history/2026-01.csv"
+ln -s nowhere "$history/2026-02.csv"
+lines "$header" "$march,$values" > "$history/2026-03.csv"
+april=1775001600
+since=$("$record" "$history" "$april,$values" 2> /dev/null)
+check "an unusable month does not say the sample was not saved" "$?" 0
+check "an unusable month is left alone and the others are compressed" \
+    "$(ls -A "$history")" "$(lines 2026-01.csv 2026-02.csv 2026-03.csv.gz 2026-04.csv)"
+check "the history starts at the first sample that can be read" "$since" "$march"
+
+# A clock that is wrong and early, as before it is set at startup.
+fresh
+for early in 120 1767225599; do
+    "$record" "$history" "$early,$values" > /dev/null 2>&1
+    check "a sample dated before 2026 is refused: $early" "$?" 1
+done
+since=$("$record" "$history" "1767225600,$values")
+check "the first second of 2026 is recorded, and only that" "$since $(ls -A "$history")" "1767225600 2026-01.csv"
 
 # A folder that cannot be written.
 fresh

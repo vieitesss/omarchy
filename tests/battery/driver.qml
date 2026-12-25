@@ -378,37 +378,43 @@ ShellRoot {
     step(() => { now = january + 120; write(readingFile, "garbage\n"); service.refresh() }, () => {
       check("a failed reading is not recorded", [service.readFailed, history("2026-01").length], [true, 3])
     }, recorded)
+    step(() => setStateDirMode("000", "/history/2026-01.csv"), () => {}, () => !chmod.running)
     step(() => sample(150, { watts: 200 }), () => {
       check("a new month gets its own file", history("2026-02"), [header, "1769904030,80,53.6,200,1,1,66.99,274,0"])
-      check("the finished month is compressed", history("2026-01"), [""])
+      check("a finished month that cannot be compressed is not reported as a lost sample", service.recordFailed, false)
       check("the service still says since when it records", service.recordingSince, january * 1000)
+    }, recorded)
+    step(() => setStateDirMode("600", "/history/2026-01.csv"), () => {}, () => !chmod.running)
+    step(() => sample(210, {}), () => {
+      check("the finished month is compressed at the next sample", history("2026-01"), [""])
+      check("the service still says since when it records after it", service.recordingSince, january * 1000)
     }, recorded)
 
     // The hold goes on while recording fails or hangs.
     step(() => setStateDirMode("500", "/history"), () => {}, () => !chmod.running)
     step(() => setStateDirMode("400", "/history/2026-02.csv"), () => {}, () => !chmod.running)
-    step(() => sample(210, { level: 96 }), () => {
+    step(() => sample(270, { level: 96 }), () => {
       check("an unwritable folder is reported", service.recordFailed, true)
       check("the hold works while recording fails", [calls(), limit(), service.switchFailed], [["on"], "on", false])
     }, recorded)
     step(() => setStateDirMode("700", "/history"), () => {}, () => !chmod.running)
     step(() => setStateDirMode("600", "/history/2026-02.csv"), () => {}, () => !chmod.running)
-    step(() => sample(270, { level: 93, limit: "on" }), () => {
-      check("the next sample is recorded", history("2026-02").length, 3)
+    step(() => sample(330, { level: 93, limit: "on" }), () => {
+      check("the next sample is recorded", history("2026-02").length, 4)
       check("the report clears", service.recordFailed, false)
     }, recorded)
-    step(() => { write(hangFile, "record"); sample(330, { level: 96 }) }, () => {
+    step(() => { write(hangFile, "record"); sample(390, { level: 96 }) }, () => {
       check("the hold does not wait for a slow write", [limit(), service.recording()], ["on", true])
     })
     step(() => {}, () => check("a write that hangs is stopped and reported", service.recordFailed, true), recorded)
-    step(() => { write(hangFile, ""); sample(390, {}) }, () => check("recording goes on after it", [history("2026-02").length, service.recordFailed], [4, false]), recorded)
+    step(() => { write(hangFile, ""); sample(450, {}) }, () => check("recording goes on after it", [history("2026-02").length, service.recordFailed], [5, false]), recorded)
     // The write outlasts this step's deadline, so a hold that waited for it would fail.
-    step(() => { write(hangFile, "record"); now = january + 450; battery({ level: 93 }); restart({ clock: () => now * 1000, timeLimit: 20 }) },
+    step(() => { write(hangFile, "record"); now = january + 510; battery({ level: 93 }); restart({ clock: () => now * 1000, timeLimit: 20 }) },
       () => {}, () => idle() && service.recording())
     step(() => { battery({ level: 96 }); restart({ clock: () => now * 1000 }) }, () => {
       check("the hold does not wait for a write left hanging by a restart", [limit(), service.recording()], ["on", true])
     })
-    step(() => write(hangFile, ""), () => check("that minute is recorded once", [history("2026-02").length, service.recordFailed], [5, false]), recorded)
+    step(() => write(hangFile, ""), () => check("that minute is recorded once", [history("2026-02").length, service.recordFailed], [6, false]), recorded)
     step(() => restart(), () => {})
 
     step(() => {}, () => {
