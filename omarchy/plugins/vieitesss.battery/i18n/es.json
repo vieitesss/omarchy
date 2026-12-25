@@ -12,5 +12,7 @@
   "cycles": "Ciclos",
   "hold": "Mantener al 95 %",
   "holdDescription": "Deja de cargar al 95 % y vuelve a cargar al 90 %",
-  "readFailed": "No se pudo leer la batería"
+  "readFailed": "No se pudo leer la batería",
+  "holdPaused": "En pausa por una carga completa",
+  "switchFailed": "No se pudo cambiar la carga. Se reintentará en la próxima lectura."
 }

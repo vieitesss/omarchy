@@ -15,7 +15,9 @@ BarWidget {
 
   readonly property bool ready: service !== null && service.ready
   readonly property string statusText: ready ? strings.t("status." + service.status) : ""
-  readonly property string errorText: service !== null && service.readFailed ? strings.t("readFailed") : ""
+  readonly property string errorText: service === null ? ""
+    : service.readFailed ? strings.t("readFailed")
+    : service.switchFailed ? strings.t("switchFailed") : ""
   readonly property var icons: ({ battery: "󰁹", charging: "󰂄", held: "󰌾", full: "󰂅", idle: "󰁹" })
 
   function close() { popupOpen = false }
@@ -39,9 +41,9 @@ BarWidget {
     bar: root.bar
     active: root.errorText !== ""
     text: !root.ready ? "󰂑"
-      : root.icons[root.service.status] + (root.vertical ? "\n" : " ") + Commons.I18n.formatNumber(root.service.level) + (root.vertical ? "" : "%")
+      : root.icons[root.service.status] + (root.vertical ? "\n" : " ") + Commons.I18n.formatNumber(Math.round(root.service.level)) + (root.vertical ? "" : "%")
     tooltipText: root.errorText || (root.ready
-      ? strings.t("tooltip").arg(Commons.I18n.formatNumber(root.service.level)).arg(root.statusText) : strings.t("title"))
+      ? strings.t("tooltip").arg(Commons.I18n.formatNumber(Math.round(root.service.level))).arg(root.statusText) : strings.t("title"))
     onPressed: root.popupOpen = !root.popupOpen
   }
 
@@ -106,7 +108,7 @@ BarWidget {
         font.pixelSize: Style.font.body
       }
 
-      Reading { label: strings.t("level"); value: root.ready ? Commons.I18n.formatNumber(root.service.level) + "%" : "–" }
+      Reading { label: strings.t("level"); value: root.ready ? Commons.I18n.formatNumber(Math.round(root.service.level)) + "%" : "–" }
       Reading { label: strings.t("power"); value: root.ready ? Commons.I18n.formatNumber(root.service.watts, 1) + " W" : "–" }
       Reading { label: strings.t("health"); value: root.ready ? Commons.I18n.formatNumber(root.service.health, 1) + "%" : "–" }
       Reading { label: strings.t("cycles"); value: root.ready ? Commons.I18n.formatNumber(root.service.cycles) : "–" }
@@ -114,7 +116,7 @@ BarWidget {
       Toggle {
         width: parent.width
         label: strings.t("hold")
-        description: strings.t("holdDescription")
+        description: root.ready && root.service.paused ? strings.t("holdPaused") : strings.t("holdDescription")
         checked: root.service !== null && root.service.hold
         onClicked: if (root.service) root.service.setHold(!root.service.hold)
       }

@@ -12,7 +12,11 @@ ShellRoot {
   property var steps: []
   property double deadline: 0
 
-  FileView { id: readingFile; path: root.fakeDir + "/reading"; blockWrites: true; atomicWrites: true; printErrors: false }
+  FileView { id: readingFile; path: root.fakeDir + "/reading"; blockWrites: true; blockAllReads: true; printErrors: false }
+
+  FileView { id: limitFile; path: root.fakeDir + "/limit"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: callsFile; path: root.fakeDir + "/calls"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: failFile; path: root.fakeDir + "/fail"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -20,10 +24,33 @@ ShellRoot {
       + (same ? "" : " (got " + JSON.stringify(actual) + ", expected " + JSON.stringify(expected) + ")"))
   }
 
-  // What the fake busctl answers, in the order the service asks.
+  // FileView skips writing text it believes is there already, and the fakes
+  // change these files too, so look first.
+  function write(file, text) {
+    file.reload()
+    file.text()
+    file.setText(text)
+  }
+
+  // The on/off calls since the last step began.
+  function calls() {
+    callsFile.reload()
+    return callsFile.text().trim().split("\n").filter(line => line !== "")
+  }
+
+  function limit() {
+    limitFile.reload()
+    return limitFile.text().trim()
+  }
+
+  function failCalls(on) { write(failFile, on ? "yes" : "") }
+
+  // What the fakes answer: busctl in the order the service asks, and Omarchy's
+  // charge limit as on, off or once.
   function battery(values) {
-    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, longLife: false, onBattery: false }, values)
-    readingFile.setText([["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["b", v.longLife], ["b", v.onBattery]]
+    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, limit: "off", onBattery: false }, values)
+    write(limitFile, v.limit)
+    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["b", v.onBattery]]
       .map(p => JSON.stringify({ type: p[0], data: p[1] })).join("\n") + "\n")
   }
 
@@ -69,6 +96,7 @@ ShellRoot {
       }
       pending = root.steps.shift()
       root.deadline = Date.now() + 5000
+      root.write(callsFile, "")
       pending.act()
     }
   }
@@ -82,16 +110,90 @@ ShellRoot {
       check("cycles are read", service.cycles, 274)
       check("charging status", service.status, "charging")
     })
-    step(() => { battery({ level: 93, state: 5, longLife: true }); service.refresh() }, () => check("held status", service.status, "held"))
-    step(() => { battery({ state: 2, onBattery: true, longLife: true }); service.refresh() }, () => check("on battery status", service.status, "battery"))
+    step(() => { battery({ level: 93, state: 5, limit: "on" }); service.refresh() }, () => check("held status", service.status, "held"))
+    step(() => { battery({ state: 2, onBattery: true, limit: "on" }); service.refresh() }, () => check("on battery status", service.status, "battery"))
     step(() => { battery({ level: 100, state: 4 }); service.refresh() }, () => check("full status", service.status, "full"))
     step(() => { battery({ level: 85, state: 5 }); service.refresh() }, () => check("not charging status", service.status, "idle"))
-    step(() => { readingFile.setText("garbage\n"); service.refresh() }, () => {
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => {
       check("a bad reading is reported", service.readFailed, true)
       check("a bad reading keeps the last level", service.level, 85)
     })
     step(() => { battery({ level: 86 }); service.refresh() }, () => check("a good reading clears the report", service.readFailed, false))
-    step(() => { service.setHold(false); restart() }, () => check("the switch stays off after a restart", service.hold, false))
-    step(() => { service.setHold(true); restart() }, () => check("the switch stays on after a restart", service.hold, true))
+    step(() => { write(limitFile, "unsupported"); service.refresh() }, () => check("an unusable charge limit is reported", service.readFailed, true))
+
+    // [level, Long Life before, call with the charger in]; on battery there is never a call.
+    var rule = [
+      [89, "on", ["off"]], [89, "off", []],
+      [90, "on", ["off"]], [90, "off", []],
+      [91, "on", []], [91, "off", []],
+      [94, "on", []], [94, "off", []],
+      [95, "on", []], [95, "off", ["on"]],
+      [96, "on", []], [96, "off", ["on"]]
+    ]
+    rule.forEach(row => {
+      var name = row[0] + "% with Long Life " + row[1]
+      step(() => { battery({ level: row[0], limit: row[1] }); service.refresh() }, () => check("charger in, " + name, calls(), row[2]))
+      step(() => { battery({ level: row[0], limit: row[1], onBattery: true }); service.refresh() }, () => check("on battery, " + name, calls(), []))
+    })
+
+    step(() => { failCalls(true); battery({ level: 95 }); service.refresh() }, () => {
+      check("a failed call is made once, not in a loop", calls(), ["on"])
+      check("a failed call is reported", service.switchFailed, true)
+    })
+    step(() => service.refresh(), () => check("the next reading retries", calls(), ["on"]))
+    step(() => { failCalls(false); service.refresh() }, () => {
+      check("the retry succeeds", limit(), "on")
+      check("the report clears", service.switchFailed, false)
+    })
+    step(() => { failCalls(true); battery({ level: 95 }); service.refresh() }, () => check("it fails again", service.switchFailed, true))
+    step(() => { failCalls(false); battery({ level: 93 }); service.refresh() }, () => check("the report clears when no call is needed", service.switchFailed, false))
+
+    // Omarchy's charge to 100% once.
+    step(() => { battery({ level: 96, limit: "once" }); service.refresh() }, () => {
+      check("a full charge pauses the hold", service.paused, true)
+      check("no call at 96% during a full charge", calls(), [])
+    })
+    step(() => { battery({ level: 85, limit: "once" }); service.refresh() }, () => check("no call at 85% during a full charge", calls(), []))
+    step(() => { battery({ level: 96, limit: "once", onBattery: true }); service.refresh() }, () => {
+      check("a leftover full charge does not pause on battery", service.paused, false)
+      check("a leftover full charge makes no call on battery", calls(), [])
+    })
+    step(() => { battery({ level: 97, limit: "once" }); restart() }, () => {
+      check("a full charge still pauses after a restart", service.paused, true)
+      check("no call after a restart during a full charge", calls(), [])
+    })
+    step(() => { battery({ level: 100, limit: "once" }); service.refresh() }, () => {
+      check("the hold resumes at 100% even if Omarchy did not end the full charge", calls(), ["on"])
+      check("the pause is over", service.paused, false)
+    })
+    step(() => { battery({ level: 99, state: 4, limit: "once" }); service.refresh() }, () => check("the hold resumes when the battery reports full", calls(), ["on"]))
+    step(() => { battery({ level: 96, limit: "off" }); service.refresh() }, () => check("the hold resumes once Omarchy ends the full charge", calls(), ["on"]))
+
+    // The switch.
+    step(() => { battery({ level: 93, limit: "on" }); service.setHold(false) }, () => {
+      check("switching the hold off turns Long Life off", calls(), ["off"])
+      check("the switch is off", service.hold, false)
+    })
+    step(() => { battery({ level: 96 }); service.refresh() }, () => check("no hold at 96% with the switch off", calls(), []))
+    step(() => { battery({ level: 85, limit: "on" }); service.refresh() }, () => check("with the switch off, Omarchy's own limit is left alone", calls(), []))
+    step(() => restart(), () => {
+      check("the switch stays off after a restart", service.hold, false)
+      check("a restart with the switch off makes no call", calls(), [])
+    })
+    step(() => { battery({ level: 96 }); service.setHold(true) }, () => check("switching the hold on applies it at once", calls(), ["on"]))
+    step(() => { battery({ level: 93, limit: "on" }); restart() }, () => check("the switch stays on after a restart", service.hold, true))
+    step(() => { battery({ level: 96, limit: "once" }); service.setHold(false) }, () => check("switching off during a full charge also ends Omarchy's limit", calls(), ["off"]))
+    step(() => { battery({ level: 93, limit: "off" }); service.setHold(true) }, () => check("switching on between the levels makes no call", calls(), []))
+    step(() => { service.setHold(false) }, () => check("switching off with Long Life already off makes no call", calls(), []))
+    step(() => { service.setHold(true) }, () => {})
+    step(() => { failCalls(true); battery({ level: 93, limit: "on" }); service.setHold(false) }, () => {
+      check("a failed switch-off is reported", service.switchFailed, true)
+      check("a failed switch-off keeps the switch off", service.hold, false)
+    })
+    step(() => { failCalls(false); restart() }, () => check("a failed switch-off is retried after a restart", calls(), ["off"]))
+    step(() => { battery({ level: 96, limit: "off" }); service.setHold(true); service.setHold(false) }, () => {
+      check("a quick on and off ends with Long Life off", limit(), "off")
+      check("a quick on and off ends with the switch off", service.hold, false)
+    })
   }
 }

@@ -34,4 +34,10 @@ TestCase {
     compare(HoldRule.wantedLongLife({ onBattery: true, level: row.level, longLife: true }), true)
     compare(HoldRule.wantedLongLife({ onBattery: true, level: row.level, longLife: false }), false)
   }
+
+  function test_full_charge_leaves_long_life_alone_until_done() {
+    compare(HoldRule.wantedLongLife({ onBattery: false, level: 96, longLife: false, once: true, full: false }), false)
+    compare(HoldRule.wantedLongLife({ onBattery: false, level: 100, longLife: false, once: true, full: false }), true)
+    compare(HoldRule.wantedLongLife({ onBattery: false, level: 99, longLife: false, once: true, full: true }), true)
+  }
 }

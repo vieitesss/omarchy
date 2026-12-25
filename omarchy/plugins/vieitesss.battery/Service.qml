@@ -2,26 +2,39 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import "HoldRule.js" as HoldRule
 
-// Reads the battery and remembers whether to hold it. One instance serves the
-// widget on every monitor.
+// Reads the battery and holds it between 90% and 95% by switching Long Life
+// through Omarchy's charge limit command. One instance serves the widget on
+// every monitor, so each change is sent once.
 Scope {
   id: root
 
-  property int level: 0
+  property real level: 0
   property int deviceState: 0
   property real watts: 0
   property real health: 0
   property int cycles: 0
-  property bool longLife: false
   property bool onBattery: false
+  property bool longLife: false
+  // Omarchy is charging to 100% a single time.
+  property bool once: false
+
   property bool ready: false
   property bool readFailed: false
+  property bool switchFailed: false
 
-  // Anything but a stored "off" holds, so a first start does.
-  property bool hold: holdFile.text().trim() !== "off"
+  // "on", "off", or "releasing": switched off, but Long Life is not off yet.
+  // Saved, so a release that failed is still retried after a restart. Anything
+  // else means on, so a first start holds.
+  property string mode: ["off", "releasing"].includes(holdFile.text().trim()) ? holdFile.text().trim() : "on"
+  readonly property bool hold: mode === "on"
 
-  readonly property bool busy: reader.running
+  readonly property bool full: deviceState === stateFull
+  readonly property bool paused: hold && HoldRule.pausedForFullCharge(root)
+
+  property bool refreshQueued: false
+  readonly property bool busy: reader.running || switcher.running || refreshQueued
 
   // UPower's numbers for the battery's State.
   readonly property int stateCharging: 1
@@ -30,36 +43,81 @@ Scope {
   readonly property string status: {
     if (onBattery) return "battery"
     if (deviceState === stateCharging) return "charging"
-    if (longLife) return "held"
-    return deviceState === stateFull ? "full" : "idle"
+    if (longLife && level < 100) return "held"
+    return full ? "full" : "idle"
   }
 
+  // Never overlaps a read or a switch: a reading taken before a switch would
+  // undo it.
   function refresh() {
-    if (!reader.running) reader.running = true
+    refreshQueued = reader.running || switcher.running
+    if (!refreshQueued) reader.running = true
   }
 
   function setHold(on) {
-    hold = on
-    holdFile.setText(on ? "on\n" : "off\n")
+    setMode(on ? "on" : "releasing")
     refresh()
+  }
+
+  function setMode(next) {
+    mode = next
+    holdFile.setText(next + "\n")
   }
 
   function take(text) {
     try {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
       if (values.length !== 7) throw new Error("expected 7 values, got " + values.length)
-      level = Math.round(values[0])
+      const limit = values[6]
+      if (!["on", "off", "once"].includes(limit)) throw new Error("unusable charge limit: " + limit)
+      level = values[0]
       deviceState = values[1]
       watts = values[2]
       health = values[3]
       cycles = values[4]
-      longLife = values[5]
-      onBattery = values[6]
+      onBattery = values[5]
+      longLife = limit === "on"
+      once = limit === "once"
       ready = true
       readFailed = false
     } catch (e) {
+      console.warn("battery reading failed: " + e.message)
       readFailed = true
+      return
     }
+    act()
+  }
+
+  // Sends at most one call per reading, so a failed one waits for the next.
+  function act() {
+    if (mode === "releasing") {
+      // Ending a full charge too, or Omarchy would turn Long Life on after it.
+      if (longLife || once) return switchLongLife(false)
+      setMode("off")
+    } else if (mode === "on") {
+      const wanted = HoldRule.wantedLongLife(root)
+      if (wanted !== longLife) return switchLongLife(wanted)
+    }
+    switchFailed = false
+  }
+
+  function switchLongLife(on) {
+    switcher.wanted = on
+    switcher.command = ["omarchy-battery-limit", on ? "on" : "off"]
+    switcher.running = true
+  }
+
+  function switched(succeeded) {
+    switchFailed = !succeeded
+    if (!succeeded) return
+    longLife = switcher.wanted
+    once = false
+    if (mode === "releasing" && !longLife) setMode("off")
+  }
+
+  // Deferred: a process still reports running while it signals its exit.
+  function runQueued() {
+    if (refreshQueued) Qt.callLater(refresh)
   }
 
   Component.onCompleted: refresh()
@@ -77,6 +135,16 @@ Scope {
     id: reader
     command: [Qt.resolvedUrl("read.sh").toString().replace(/^file:\/\//, "")]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.take(text) }
+    onExited: root.runQueued()
+  }
+
+  Process {
+    id: switcher
+    property bool wanted: false
+    onExited: function(exitCode) {
+      root.switched(exitCode === 0)
+      root.runQueued()
+    }
   }
 
   Timer {
