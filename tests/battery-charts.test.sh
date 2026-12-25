@@ -65,6 +65,17 @@ gzip -dc "$history/2026-02.csv.gz" | sed '5,7d' | gzip > "$history/part"
 mv "$history/part" "$history/2026-02.csv.gz"
 check "a month whose two files differ has the samples of both" "$("$thin" "$history" 0 "$((february + 600))" 5)" "$all"
 
+# Of two samples, both in one file and one in the other: counted twice, the
+# shared one would move the mean from 50.
+fresh
+shared="$((february + 60)),90,33.5,40,1,1,66.5,274,0"
+lines "$header" "$february,10,33.5,40,1,1,66.5,274,0" "$shared" | gzip > "$history/2026-02.csv.gz"
+mean() { "$thin" "$history" "$february" "$((february + 600))" 1 | sed -n 2p | cut -d, -f5; }
+lines "$header" "$shared" > "$history/2026-02.csv"
+check "a sample in both files of a month counts once" "$(mean)" 50.00
+lines "$header" again "$shared" > "$history/2026-02.csv"
+check "no damaged line makes a sample count twice" "$(mean)" 50.00
+
 # Damaged lines, each beside whole ones.
 fresh
 {
