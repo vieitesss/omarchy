@@ -171,6 +171,18 @@ ShellRoot {
       check("nothing is read while it is closed", [history.reading(), history.resultRange], [false, "day"])
     }, () => Date.now() > waited)
 
+    // Two hours of samples, none missing.
+    step(() => open("young-panel"), () => {})
+    step(() => { history.range = "all" }, () => {
+      const blank = Array.from({ length: history.result.slots }, (_, slot) => slot).filter(slot => {
+        content.pointed = slot
+        return content.pointedRow === null
+      })
+      content.pointed = -1
+      check("a short history without gaps shows none", [history.result.slots > 50, blank], [true, []])
+    })
+    picture("everything-two-hours")
+
     // Nothing to draw.
     const messages = {}
     step(() => open("none"), () => {

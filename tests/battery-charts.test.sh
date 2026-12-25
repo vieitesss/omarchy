@@ -94,6 +94,16 @@ fresh
 lines "$header" "$((february + 60)),51,33.9,50,1,1,66.5,274,0" "$february,50,33.5,40,1,1,66.5,274,0" > "$history/2026-02.csv"
 check "samples out of order end in the right slot" "$("$thin" "$history" 0 "$((february + 600))" 5 | sed -n 2p)" "${ten_minutes[0]}"
 
+# Two hours without a missing sample. They land 30, 60 and 90 seconds apart.
+fresh
+{ echo "$header"; for ((i = 0; i < 40; i++)); do
+    for second in 0 90 120; do echo "$((february + i * 180 + second)),50,33.5,40,1,1,66.5,274,0"; done
+done; } > "$history/2026-02.csv"
+"$thin" "$history" 0 "$((february + 7200))" 380 > "$work_root/young"
+check "a short history without gaps has samples in every slot" \
+    "$(sed '1d;$d' "$work_root/young" | cut -d, -f1)" "$(seq 0 $(($(head -n 1 "$work_root/young" | cut -d, -f3) - 1)))"
+check "a short history still has all the detail there is" "$(($(wc -l < "$work_root/young") > 50))" 1
+
 # No history.
 nothing=$(lines "$february,$february,5" end)
 fresh
@@ -130,7 +140,7 @@ check "both languages have the same texts" \
     "$(grep -o '^  "[^"]*"' "$plugin/i18n/es.json")" "$(grep -o '^  "[^"]*"' "$plugin/i18n/en.json")"
 
 # As in battery.test.sh.
-mkdir -p "$work_root/config/Ui" "$work_root/run" "$work_root/state/history" "$work_root/new/history" "$work_root/none"
+mkdir -p "$work_root/config/Ui" "$work_root/run" "$work_root/state/history" "$work_root/new/history" "$work_root/young-panel/history" "$work_root/none"
 chmod 700 "$work_root/run"
 # Its history is a file.
 mkdir "$work_root/unreadable"; touch "$work_root/unreadable/history"
@@ -143,6 +153,7 @@ now=1798660800
 TZ=UTC awk -v now="$now" -v days="${pictures:+360}${pictures-40}" -v folder="$work_root/state/history" -f "$repo_root/tests/battery/history.awk"
 gzip "$work_root/state/history/2026-11.csv"
 TZ=UTC awk -v now="$now" -v days=0.003 -v folder="$work_root/new/history" -f "$repo_root/tests/battery/history.awk"
+TZ=UTC awk -v now="$now" -v days=0.0833 -v awake=1 -v folder="$work_root/young-panel/history" -f "$repo_root/tests/battery/history.awk"
 
 # Runs the driver with a theme and a language, and passes on its checks.
 panel() {
