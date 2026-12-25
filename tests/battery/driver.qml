@@ -246,5 +246,9 @@ ShellRoot {
       check("a call left hanging by a restart ends at its time limit", service.readFailed, false)
       check("the hold is released after it", [service.hold, limit()], [false, "off"])
     })
+
+    step(() => restart({}, Quickshell.env("UNSTARTABLE_DIR")), () => check("a read script that cannot start is reported", service.readFailed, true),
+      () => service.readFailed)
+    step(() => { battery({ level: 80 }); restart() }, () => {})
   }
 }
