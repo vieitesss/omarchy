@@ -43,9 +43,9 @@ ShellRoot {
   // What the fakes answer: busctl in the order the service asks, and Omarchy's
   // charge limit as on, off or once.
   function battery(values) {
-    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, energy: 53.599999999999994, energyFull: 66.99, limit: "off", onBattery: false }, values)
+    var v = Object.assign({ level: 80, state: 1, watts: 7.049, health: 95.7, cycles: 274, energy: 53.599999999999994, energyFull: 66.99, secondsLeft: 0, limit: "off", onBattery: false }, values)
     write(limitFile, v.limit)
-    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["d", v.energy], ["d", v.energyFull], ["b", v.onBattery]]
+    write(readingFile, [["d", v.level], ["u", v.state], ["d", v.watts], ["d", v.health], ["i", v.cycles], ["d", v.energy], ["d", v.energyFull], ["x", v.secondsLeft], ["b", v.onBattery]]
       .map(p => JSON.stringify({ type: p[0], data: p[1] })).join("\n") + "\n")
   }
 
@@ -76,6 +76,27 @@ ShellRoot {
       ready: true, status: "idle", level: 80, watts: 0, health: 95, cycles: 1,
       readFailed: false, recordingSince: 0, recordFailed: false, refresh: () => {}
     }, values), bar)
+  }
+  // The real panel, opened on the real service.
+  property var panel: null
+  function openPanel() {
+    const shown = widgetOn(service)
+    shown.open()
+    return shown
+  }
+  function contentOf(widget) { return Array.from(widget.children).find(child => child.objectName === "panel").loadedContent }
+  function named(name, item) {
+    if (item.objectName === name) return item
+    for (const child of Array.from(item.children)) {
+      const found = named(name, child)
+      if (found) return found
+    }
+    return null
+  }
+  // The text of a named item of the panel, or null while it is hidden.
+  function shownIn(widget, name) {
+    const item = named(name, contentOf(widget))
+    return item && item.visible ? item.text : null
   }
   // What the bar shows, in order: the glyphs, then the percentage. Glyphs are
   // measured by an OpticalGlyph, which holds a Text of its own.
@@ -229,6 +250,17 @@ ShellRoot {
       check("opening the panel takes a reading", service.level, 96)
       opened.destroy()
     })
+
+    // The time left, in the real panel on the real service.
+    const timeLeft = (name, values, expected) => step(() => { battery(values); service.refresh() }, () => check(name, shownIn(panel, "timeLeft"), expected))
+    step(() => { panel = openPanel() }, () => {})
+    timeLeft("on battery, the panel shows the time left", { state: 2, onBattery: true, secondsLeft: 12345 }, "Time left: 3 h 26 min")
+    timeLeft("minutes round up to a whole hour", { state: 2, onBattery: true, secondsLeft: 7199 }, "Time left: 2 h 0 min")
+    timeLeft("less than an hour is shown in minutes", { state: 2, onBattery: true, secondsLeft: 2520 }, "Time left: 42 min")
+    timeLeft("the last seconds are not shown as zero", { state: 2, onBattery: true, secondsLeft: 20 }, "Time left: 1 min")
+    timeLeft("without an estimate, as just after unplugging, no time is shown", { state: 2, onBattery: true, secondsLeft: 0 }, null)
+    timeLeft("with the charger in, no time is shown", { state: 1, secondsLeft: 12345 }, null)
+    step(() => {}, () => { panel.destroy() })
 
     // A reading that hangs. Its time limit is shortened to keep this quick.
     step(() => { write(hangFile, "read"); battery({ level: 97 }); restart({ timeLimit: 0.5 }) }, () => {

@@ -19,13 +19,13 @@ ln -s /usr/share/omarchy/shell/Commons "$work_root/config/"
 ln -s /usr/share/omarchy/shell/Ui/* "$work_root/config/Ui/"
 ln -sf "$repo_root/tests/battery/ui/KeyboardPanel.qml" "$work_root/config/Ui/"
 
-# Answers the plugin's two property reads: the battery's seven, then the charger.
+# Answers the plugin's two property reads: the battery's eight, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
 #!/bin/bash
 if [ "$(cat "$FAKE_DIR/hang")" = read ]; then trap '' TERM; echo yes > "$FAKE_DIR/hung"; sleep 20; fi
 case "$*" in
     *" get-property "*OnBattery) tail -n 1 "$FAKE_DIR/reading" ;;
-    *" get-property "*) head -n 7 "$FAKE_DIR/reading" ;;
+    *" get-property "*) head -n 8 "$FAKE_DIR/reading" ;;
     *) echo "unexpected busctl call: $*" >> "$FAKE_DIR/unexpected"; exit 1 ;;
 esac
 FAKE

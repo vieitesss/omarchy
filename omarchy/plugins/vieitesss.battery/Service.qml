@@ -15,6 +15,8 @@ Scope {
   property int cycles: 0
   property real energy: 0
   property real energyFull: 0
+  // UPower's estimate of the time left on battery, or 0 while it has none.
+  property int secondsLeft: 0
   property bool onBattery: false
   // Omarchy's charge limit is on.
   property bool longLife: false
@@ -64,9 +66,9 @@ Scope {
   function take(text) {
     try {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
-      if (values.length !== 9) throw new Error("expected 9 values, got " + values.length)
+      if (values.length !== 10) throw new Error("expected 10 values, got " + values.length)
       if (typeof values[0] !== "number" || values[0] < 0 || values[0] > 100) throw new Error("impossible level: " + values[0])
-      const limit = values[8]
+      const limit = values[9]
       if (!["on", "off", "once"].includes(limit)) throw new Error("unusable charge limit: " + limit)
       level = values[0]
       deviceState = values[1]
@@ -75,7 +77,8 @@ Scope {
       cycles = values[4]
       energy = values[5]
       energyFull = values[6]
-      onBattery = values[7]
+      secondsLeft = values[7]
+      onBattery = values[8]
       longLife = limit === "on"
       ready = true
       readFailed = false

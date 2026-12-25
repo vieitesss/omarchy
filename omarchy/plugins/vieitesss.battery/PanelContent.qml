@@ -62,6 +62,11 @@ PanelKeyCatcher {
   }
 
   function percent(value, decimals) { return Commons.I18n.formatNumber(value, decimals || 0) + "%" }
+  function duration(seconds) {
+    const minutes = Math.max(1, Math.round(seconds / 60))
+    const rest = Commons.I18n.formatNumber(minutes % 60)
+    return minutes < 60 ? strings.t("minutes").arg(rest) : strings.t("hoursMinutes").arg(Commons.I18n.formatNumber(Math.floor(minutes / 60))).arg(rest)
+  }
   function watts(value) { return Commons.I18n.formatNumber(value, 1) + " W" }
 
   // A chart's value: at the time pointed at, or else now.
@@ -114,10 +119,23 @@ PanelKeyCatcher {
     width: parent.width
     spacing: Style.spacing.xxl
 
-    Words {
-      text: root.widget.statusText || strings.t("title")
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
+    Item {
+      width: parent.width
+      implicitHeight: title.implicitHeight
+
+      Words {
+        id: title
+        text: root.widget.statusText || strings.t("title")
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      Words {
+        objectName: "timeLeft"
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.widget.ready && root.service.status === "battery" && root.service.secondsLeft > 0
+        horizontalAlignment: Text.AlignRight
+        text: visible ? strings.t("timeLeft").arg(root.duration(root.service.secondsLeft)) : ""
+      }
     }
 
     Words {
