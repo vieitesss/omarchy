@@ -214,6 +214,10 @@ ShellRoot {
     step(() => { battery({ level: 99, state: 4, limit: "once" }); restart({ fullWait: 300 }) }, () => check("State 4 at 99% is waited out first", calls(), []))
     step(() => {}, () => check("the hold resumes when State 4 lasts below 100%", limit(), "on"), () => calls().length > 0 && idle())
     step(() => { battery({ level: 96, state: 4, limit: "once" }); service.refresh() }, () => check("the next full charge gets its own wait", calls(), []))
+    var waitedOut = 0
+    step(() => { battery({ level: 96, limit: "once" }); restart({ fullWait: 100 }) }, () => { waitedOut = Date.now() + 300 })
+    step(() => {}, () => {}, () => Date.now() > waitedOut)
+    step(() => service.refresh(), () => check("a full charge still charging past the wait is left alone", [calls(), limit()], [[], "once"]))
     step(() => { battery({ level: 80 }); restart() }, () => {})
     step(() => { battery({ level: 96, limit: "off" }); service.refresh() }, () => check("the hold resumes once Omarchy ends the full charge", calls(), ["on"]))
 
