@@ -395,6 +395,13 @@ ShellRoot {
       const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
       check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
 
+      const lying = widget({ status: "held", level: 100 }, topBar)
+      const row = Array.from(lying.children[0].children).find(child => child.columns !== undefined)
+      check("a horizontal bar gives it the width of all it shows", [row.width > Commons.Style.bar.iconSlot, lying.implicitWidth > row.width], [true, true])
+      const colors = failed => drawnItems(widget({ status: "held", readFailed: failed }, topBar).children[0]).map(shown => String(shown.color))
+      check("a failed reading turns all of it the urgent colour", colors(true), ["#ff0000", "#ff0000", "#ff0000"])
+      check("a good reading has the bar's own colour", colors(false), ["#ffffff", "#ffffff", "#ffffff"])
+
       check("the tooltip names the state", ["battery", "charging", "held", "full", "idle"].map(status => widget({ status: status }).children[0].tooltipText),
         ["80% · On battery", "80% · Charging", "80% · Held", "80% · Full", "80% · Not charging"])
 
