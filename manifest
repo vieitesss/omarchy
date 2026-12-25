@@ -9,3 +9,4 @@ omarchy/branding/screensaver.txt|~/.config/omarchy/branding/screensaver.txt
 omarchy/hooks/theme-set.d/10-owe-sync|~/.config/omarchy/hooks/theme-set.d/10-owe-sync
 omarchy/plugins/vieitesss.lock|~/.config/omarchy/plugins/vieitesss.lock
 omarchy/plugins/vieitesss.paths|~/.config/omarchy/plugins/vieitesss.paths
+omarchy/plugins/vieitesss.battery|~/.config/omarchy/plugins/vieitesss.battery

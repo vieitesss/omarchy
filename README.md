@@ -6,7 +6,7 @@ Personal Omarchy and Hyprland configuration, kept in this repo and linked into
 The repo holds the customized Hyprland `autostart.lua` and `bindings.lua`,
 Omarchy `shell.json` and `shell.toml`, the agent and dictation defaults, the
 screensaver branding text, the `theme-set` hook, and the personal
-`vieitesss.lock` and `vieitesss.paths` plugins. Files identical to Omarchy's
+`vieitesss.battery`, `vieitesss.lock` and `vieitesss.paths` plugins. Files identical to Omarchy's
 defaults, backups, and lock files stay out of the repo; `.gitignore` ignores
 the backup patterns.
 
@@ -51,6 +51,13 @@ Put the file in this repo at the path matching `~/.config/...`, add a
 `source|~/destination` line to `manifest`, commit it, and run `./install.sh`.
 For a new plugin, copy the whole plugin directory and add one manifest line for
 the directory.
+
+## Working on a plugin
+
+Omarchy does not see edits behind a link. While you work on a plugin, run
+`dev/relink-plugin.sh <plugin-id>` (default `vieitesss.battery`): it recreates
+the plugin's link on every save, which makes Omarchy reload it. It refuses to
+replace anything that is not a link into this repo.
 
 ## Third-party plugins
 
