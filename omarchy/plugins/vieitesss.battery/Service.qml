@@ -24,11 +24,16 @@ Scope {
   property bool readFailed: false
   property bool switchFailed: false
 
-  // "on", "off", or "releasing": switched off, but Long Life is not off yet.
+  // "on", "off", or one of three for switched off while Long Life is not off yet:
+  // "releasing" until the first reading, which finds out whether Omarchy was
+  // charging to 100% at the switch-off. If it was, "releasing-once" ends that too.
+  // If not, "releasing-limit" leaves alone one the user starts later.
   // Saved, so a release that failed is still retried after a restart. Anything
   // else means on, so a first start holds.
-  property string mode: ["off", "releasing"].includes(holdFile.text().trim()) ? holdFile.text().trim() : "on"
+  property string mode: ["off", "releasing", "releasing-once", "releasing-limit"].includes(holdFile.text().trim())
+    ? holdFile.text().trim() : "on"
   readonly property bool hold: mode === "on"
+  readonly property bool releasing: mode.startsWith("releasing")
 
   readonly property bool full: deviceState === stateFull
   readonly property bool paused: hold && HoldRule.pausedForFullCharge(root)
@@ -79,10 +84,16 @@ Scope {
     holdFile.setText(next + "\n")
   }
 
+  // Settles what a switch-off has to end, from the latest reading.
+  function settleRelease() {
+    if (mode === "releasing") setMode(once ? "releasing-once" : "releasing-limit")
+  }
+
   function take(text) {
     try {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
       if (values.length !== 7) throw new Error("expected 7 values, got " + values.length)
+      if (typeof values[0] !== "number" || values[0] < 0 || values[0] > 100) throw new Error("impossible level: " + values[0])
       const limit = values[6]
       if (!["on", "off", "once"].includes(limit)) throw new Error("unusable charge limit: " + limit)
       level = values[0]
@@ -98,16 +109,19 @@ Scope {
     } catch (e) {
       console.warn("battery reading failed: " + e.message)
       readFailed = true
+      // Before a first reading there is nothing to go by yet.
+      if (ready) settleRelease()
       return
     }
+    settleRelease()
     act()
   }
 
   // Sends at most one call per reading, so a failed one waits for the next.
   function act() {
-    if (mode === "releasing") {
+    if (releasing) {
       // Ending a full charge too, or Omarchy would turn Long Life on after it.
-      if (longLife || once) return switchLongLife(false)
+      if (longLife || (once && mode === "releasing-once")) return switchLongLife(false)
       setMode("off")
     } else if (mode === "on") {
       const wanted = HoldRule.wantedLongLife(root)
@@ -127,7 +141,7 @@ Scope {
     if (!succeeded) return
     longLife = switcher.wanted
     once = false
-    if (mode === "releasing" && !longLife) setMode("off")
+    if (releasing && !longLife) setMode("off")
   }
 
   // Deferred: a process still reports running while it signals its exit.
