@@ -91,7 +91,7 @@ ShellRoot {
   }
   function barText(status) { return widget({ status: status }).children[0].text }
 
-  function idle() { return service.ready && !service.busy }
+  function idle() { return service.ready && !service.busy() }
 
   // Each step acts, then its checks run once until() holds: by default, once
   // the service is idle again.
@@ -327,6 +327,13 @@ ShellRoot {
       check("switching off during a slow call ends with Long Life off", [calls(), limit()], [["off"], "off"])
       check("the switch is off after it", service.hold, false)
     })
+
+    // The checks above rely on this: with a gap, they would run before the reading.
+    step(() => {
+      battery({ level: 72 })
+      service.refresh()
+      check("a reading counts as busy from the moment it is asked for", service.busy(), true)
+    }, () => {}, () => service.level === 72 && idle())
 
     // Readings nobody asked for.
     step(() => { battery({ level: 70 }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
