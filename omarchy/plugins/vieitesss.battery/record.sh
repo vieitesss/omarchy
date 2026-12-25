@@ -3,7 +3,6 @@
 # the time of the oldest sample. Only one may run at a time.
 # Usage: record.sh <history folder> <sample line, starting with its Unix time>
 set -euo pipefail
-shopt -s extglob
 export TZ=UTC
 
 header=time,level,energy_wh,watts,state,charger,full_wh,cycles,long_life
@@ -62,7 +61,7 @@ for finished in $month_glob; do
     fi
 done
 
-months=($month_glob?(.gz))
+months=($month_glob*)
 oldest=${months[0]}
 [ ! -e "$oldest.gz" ] || oldest+=.gz
 { read -r _ && read -r first; } < <(gzip -dcf -- "$oldest" 2>/dev/null) || first=
