@@ -250,5 +250,29 @@ ShellRoot {
     step(() => restart({}, Quickshell.env("UNSTARTABLE_DIR")), () => check("a read script that cannot start is reported", service.readFailed, true),
       () => service.readFailed)
     step(() => { battery({ level: 80 }); restart() }, () => {})
+
+    // Impossible levels.
+    step(() => { service.setHold(true); battery({ level: 92, limit: "on" }) ; service.refresh() }, () => {})
+    ;[null, true, [], "96", -1, 101].forEach(level => {
+      step(() => { battery({ level: level, limit: level === 101 ? "off" : "on" }); service.refresh() }, () => {
+        check("a level of " + JSON.stringify(level) + " is a failed reading", [service.readFailed, service.level], [true, 92])
+        check("a level of " + JSON.stringify(level) + " makes no call", calls(), [])
+      })
+    })
+
+    // Omarchy's charge to 100% once, around a switch-off that fails.
+    var holding = values => step(() => { failCalls(false); battery(values); service.setHold(true) }, () => {})
+    holding({ level: 93, limit: "on" })
+    step(() => { failCalls(true); service.setHold(false) }, () => check("the switch-off fails", service.switchFailed, true))
+    step(() => { failCalls(false); battery({ level: 93, limit: "once" }); service.refresh() }, () => {
+      check("a full charge started after a failed switch-off is left alone", [calls(), limit()], [[], "once"])
+      check("the failed switch-off is no longer reported", service.switchFailed, false)
+    })
+    holding({ level: 93, limit: "on" })
+    step(() => { write(readingFile, "garbage\n"); service.setHold(false) }, () => check("the reading at the switch-off fails", service.readFailed, true))
+    step(() => { battery({ level: 93, limit: "once" }); service.refresh() }, () => check("a full charge started after an unread switch-off is left alone", limit(), "once"))
+    holding({ level: 93, limit: "once" })
+    step(() => { failCalls(true); service.setHold(false) }, () => check("ending a full charge fails", service.switchFailed, true))
+    step(() => { failCalls(false); restart() }, () => check("ending it is retried after a restart", [calls(), limit()], [["off"], "off"]))
   }
 }
