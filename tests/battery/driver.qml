@@ -348,6 +348,24 @@ ShellRoot {
     step(() => restart(), () => {})
 
     step(() => {}, () => {
+      // In a step of its own: widgets of an earlier check in the same step would be drawn again at each size.
+      const uneven = []
+      for (const font of ["JetBrainsMono Nerd Font", "Terminess Nerd Font Mono"]) {
+        topBar.fontFamily = font
+        for (let size = 8; size <= 24; size++) {
+          Commons.Style.applyShellValues({ "font.base-size": size })
+          const label = plainLabel.createObject(stage)
+          const shown = widget({}, topBar)
+          shown.height = shown.implicitHeight
+          if (baseline(label) !== baseline(shown)) uneven.push(font + " " + size + ": " + baseline(label) + ", " + baseline(shown))
+          label.destroy()
+          shown.destroy()
+        }
+      }
+      Commons.Style.applyShellValues({})
+      check("the percentage is on the line of the bar's other labels at every font size", uneven, [])
+    })
+    step(() => {}, () => {
       // Both edges of each of the ten steps. The glyphs are Omarchy's own, from
       // batteryIcon() in its Model.js, apart from the warning.
       const levels = [[0, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [80, 89], [90, 100]]
@@ -376,22 +394,6 @@ ShellRoot {
       check("a vertical bar shows the same, without the percent sign", drawn(upright.children[0]), ["󰂂", "󰌾", "80"])
       const content = Array.from(upright.children[0].children).find(child => child.columns !== undefined)
       check("it fits a vertical bar", [content.width > 0, content.width <= sideBar.barSize, content.height < upright.implicitHeight], [true, true, true])
-
-      const uneven = []
-      for (const font of ["JetBrainsMono Nerd Font", "Terminess Nerd Font Mono"]) {
-        topBar.fontFamily = font
-        for (let size = 8; size <= 24; size++) {
-          Commons.Style.applyShellValues({ "font.base-size": size })
-          const label = plainLabel.createObject(stage)
-          const shown = widget({}, topBar)
-          shown.height = shown.implicitHeight
-          if (baseline(label) !== baseline(shown)) uneven.push(font + " " + size + ": " + baseline(label) + ", " + baseline(shown))
-          label.destroy()
-          shown.destroy()
-        }
-      }
-      Commons.Style.applyShellValues({})
-      check("the percentage is on the line of the bar's other labels at every font size", uneven, [])
 
       check("the tooltip names the state", ["battery", "charging", "held", "full", "idle"].map(status => widget({ status: status }).children[0].tooltipText),
         ["80% · On battery", "80% · Charging", "80% · Held", "80% · Full", "80% · Not charging"])
