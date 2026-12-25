@@ -46,7 +46,12 @@ BarWidget {
   }
   function switchPanel(direction) { if (bar) bar.switchPanelFrom(root, direction) }
 
-  onOpenedChanged: if (opened && service) service.refresh()
+  onOpenedChanged: {
+    if (!service) return
+    if (opened) service.refresh()
+    // Seen, so it is gone the next time. One that comes while closed is kept.
+    else service.changeFailed = false
+  }
 
   // The shell can start the service after the widget, and says nothing when it does.
   Timer {

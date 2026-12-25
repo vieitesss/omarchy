@@ -31,12 +31,20 @@ esac
 FAKE
 
 # Stands in for Omarchy's charge limit command, which would switch the real
-# battery. The plugin may only ask for the limit.
+# battery. Changing it can hang or fail; asking for it always answers.
 cat > "$work_root/bin/omarchy-battery-limit" <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$FAKE_DIR/limit-calls"
-[ "$*" = status ] || exit 2
-cat "$FAKE_DIR/limit"
+case "$*" in
+    status) cat "$FAKE_DIR/limit" ;;
+    once | on)
+        trap '' TERM
+        if [ "$(cat "$FAKE_DIR/hang")" = limit ]; then echo yes > "$FAKE_DIR/hung"; fi
+        while [ "$(cat "$FAKE_DIR/hang")" = limit ]; do sleep 0.01; done
+        [ "$(cat "$FAKE_DIR/hang")" != limit-fails ] || exit 1
+        printf '%s' "$*" > "$FAKE_DIR/limit" ;;
+    *) exit 2 ;;
+esac
 FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
 touch "$work_root/fake/hang"
@@ -89,22 +97,42 @@ if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output
     failed=1
 fi
 
-# The plugin only reads: no run of the driver changed a charge setting, and no
-# file has another way to, even one the driver does not reach. "omarchy battery
-# limit" is the same command as omarchy-battery-limit.
-limit_calls=$(sort -u "$work_root/fake/limit-calls")
-if [ "$limit_calls" = status ]; then
-    echo "ok - the plugin only asks omarchy-battery-limit for its status"
+# Only the user's press of the panel's button may change charging. The driver
+# pressed it exactly these times, and opened, moved, refreshed and restarted
+# everything else.
+presses="once on once once once on once"
+changes=$(grep -vx status "$work_root/fake/limit-calls" | paste -sd ' ')
+if [ "$changes" = "$presses" ]; then
+    echo "ok - the charge limit changes once for each press, and never without one"
 else
-    printf 'not ok - the plugin only asks omarchy-battery-limit for its status\n  it ran: %q\n' "$limit_calls"
+    printf 'not ok - the charge limit changes once for each press, and never without one\n  it ran:   %s\n  expected: %s\n' "$changes" "$presses"
     failed=1
 fi
-if changes=$(grep -rnE 'battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_(control|types|behaviour)' "$repo_root/omarchy/plugins/vieitesss.battery" \
-    | grep -vE 'omarchy-battery-limit status\)|busctl --system --json=short get-property '); then
-    printf 'not ok - no file of the plugin can change a charge setting\n%s\n' "$changes"
-    failed=1
+# No file has another way to, even one the driver does not reach: these are all
+# the lines that name a charge setting or lead to the command, from the button's
+# click and its key. "omarchy battery limit" is the same command as
+# omarchy-battery-limit.
+plugin="$repo_root/omarchy/plugins/vieitesss.battery"
+allowed=$(sort <<'LINES'
+PanelContent.qml:else if (cursor === "limit") service.changeLimit()
+PanelContent.qml:onClicked: root.service.changeLimit()
+Service.qml:changer.command = bounded(["omarchy-battery-limit", limit === "once" ? "on" : "once"], changeTimeLimit)
+Service.qml:changer.running = true
+Service.qml:function changeLimit() {
+Service.qml:id: changer
+read.sh:busctl --system --json=short get-property "$upower" /org/freedesktop/UPower "$upower" OnBattery
+read.sh:busctl --system --json=short get-property "$upower" /org/freedesktop/UPower/devices/battery_BAT0 "$upower.Device" \
+read.sh:limit=$(omarchy-battery-limit status)
+LINES
+)
+found=$(cd "$plugin" && grep -rE 'battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_(control|types|behaviour)|\<changeLimit\>|\<changer\>' . \
+    | sed 's/^\.\///; s/:[[:space:]]*/:/' | sort)
+if [ "$found" = "$allowed" ]; then
+    echo "ok - no file of the plugin can change a charge setting without a press"
 else
-    echo "ok - no file of the plugin can change a charge setting"
+    echo "not ok - no file of the plugin can change a charge setting without a press"
+    diff <(printf '%s\n' "$allowed") <(printf '%s\n' "$found")
+    failed=1
 fi
 # Omarchy's default font. Other Nerd Fonts, from version 3, have the same glyphs.
 glyphs=$(grep -oP '[\x{F0000}-\x{FFFFD}]' "$repo_root/omarchy/plugins/vieitesss.battery/BarWidget.qml" | sort -u)

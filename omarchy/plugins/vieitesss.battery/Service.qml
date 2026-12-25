@@ -3,8 +3,9 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
 
-// Reads the battery and records a sample a minute. Only reads: the charge limit
-// is Omarchy's to change. One instance serves the widget on every monitor.
+// Reads the battery and records a sample a minute. Changes nothing by itself: the
+// charge limit is Omarchy's, and changes here only when the user presses the
+// panel's button. One instance serves the widget on every monitor.
 Scope {
   id: root
 
@@ -18,8 +19,9 @@ Scope {
   // UPower's estimate of the time left on battery, or 0 while it has none.
   property int secondsLeft: 0
   property bool onBattery: false
-  // Omarchy's charge limit is on.
-  property bool longLife: false
+  // Omarchy's charge limit: on, off, or once while it charges to 100% a single time.
+  property string limit: "off"
+  readonly property bool longLife: limit === "on"
 
   property bool ready: false
   property bool readFailed: false
@@ -53,7 +55,7 @@ Scope {
 
   // The command, stopped at the time limit. KILL reaches a child that ignores a
   // polite stop.
-  function bounded(command) { return ["timeout", "-s", "KILL", String(timeLimit)].concat(command) }
+  function bounded(command, seconds) { return ["timeout", "-s", "KILL", String(seconds || timeLimit)].concat(command) }
 
   function script(name) { return Qt.resolvedUrl(name).toString().replace(/^file:\/\//, "") }
 
@@ -63,13 +65,32 @@ Scope {
     if (!refreshQueued) reader.running = true
   }
 
+  readonly property bool canChangeLimit: ready && !onBattery && limit !== "off"
+  // The user's press: "command" while Omarchy's command runs, then "reading"
+  // until a reading taken after it ends.
+  property string change: ""
+  readonly property bool changing: change !== ""
+  property bool changeFailed: false
+  // Longer than a reading's: once stopped halfway leaves the limit off.
+  property real changeTimeLimit: 10
+
+  // Charges to 100% once, or ends that and holds at the limit again. Only for the
+  // user's press of the panel's button. Omarchy ends a once by itself at 100% or
+  // on unplugging.
+  function changeLimit() {
+    if (changing || !canChangeLimit) return
+    change = "command"
+    changeFailed = false
+    changer.command = bounded(["omarchy-battery-limit", limit === "once" ? "on" : "once"], changeTimeLimit)
+    changer.running = true
+  }
+
   function take(text) {
     try {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
       if (values.length !== 10) throw new Error("expected 10 values, got " + values.length)
       if (typeof values[0] !== "number" || values[0] < 0 || values[0] > 100) throw new Error("impossible level: " + values[0])
-      const limit = values[9]
-      if (!["on", "off", "once"].includes(limit)) throw new Error("unusable charge limit: " + limit)
+      if (!["on", "off", "once"].includes(values[9])) throw new Error("unusable charge limit: " + values[9])
       level = values[0]
       deviceState = values[1]
       watts = values[2]
@@ -79,7 +100,7 @@ Scope {
       energyFull = values[6]
       secondsLeft = values[7]
       onBattery = values[8]
-      longLife = limit === "on"
+      limit = values[9]
       ready = true
       readFailed = false
     } catch (e) {
@@ -126,7 +147,19 @@ Scope {
     command: root.bounded([root.script("read.sh")])
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.take(text) }
     // Deferred: a process still reports running while it signals its exit.
-    onExited: if (root.refreshQueued) Qt.callLater(root.refresh)
+    onExited: {
+      if (root.refreshQueued) Qt.callLater(root.refresh)
+      else if (root.change === "reading") root.change = ""
+    }
+  }
+
+  Process {
+    id: changer
+    onExited: function(exitCode) {
+      root.changeFailed = exitCode !== 0
+      root.change = "reading"
+      root.refresh()
+    }
   }
 
   Process {

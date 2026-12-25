@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest
 import Quickshell
 
 // Drives the plugin's real BarWidget.qml and its panel on the made-up history of
@@ -37,6 +38,13 @@ ShellRoot {
     property bool readFailed: false
     property bool recordFailed: false
     property double recordingSince: 1767571200000
+    property string limit: "on"
+    property bool canChangeLimit: true
+    property bool changing: false
+    property bool changeFailed: false
+    property int secondsLeft: 0
+    property int presses: 0
+    function changeLimit() { presses++ }
     property int refreshes: 0
     function refresh() { refreshes++ }
   }
@@ -64,6 +72,9 @@ ShellRoot {
 
   function settled() { return history !== null && history.current && !history.reading() }
   function step(act, checks, until) { steps.push({ act: act, checks: checks, until: until || settled }) }
+
+  TestEvent { id: mouse }
+  function limitButton() { return find(item => item.objectName === "limitButton")[0] }
 
   function press(...keys) {
     for (const key of keys) {
@@ -162,6 +173,32 @@ ShellRoot {
     }, () => ["level", "power", "health", "cycles"].every(metric => inked(metric, history.result.rows[history.result.rows.length - 1].slot, 0, chart(metric).plotHeight)))
     picture("day")
 
+    // The charge limit's button, and the time left in its place.
+    step(() => {
+      const button = limitButton()
+      mouse.mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+    }, () => check("a click on the button presses it once", service.presses, 1))
+    step(() => { service.changing = true }, () => {
+      const button = limitButton()
+      mouse.mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+      check("a click while it works does nothing", service.presses, 1)
+    })
+    picture("limit-working")
+    step(() => { service.changing = false; service.limit = "once"; service.status = "charging"; service.watts = 45.2; press("down", "up") }, () => {
+      check("the keys reach the button", content.cursor, "limit")
+    })
+    picture("limit-once")
+    step(() => { press("down"); content.cursor = ""; service.limit = "on"; service.status = "held"; service.watts = 0; service.changeFailed = true }, () => {})
+    picture("limit-failed")
+    const height = []
+    step(() => { service.changeFailed = false }, () => height.push(content.implicitHeight))
+    step(() => { service.canChangeLimit = false; service.status = "battery"; service.level = 64; service.watts = 9.4; service.secondsLeft = 12345 }, () => {
+      height.push(content.implicitHeight)
+      check("the panel keeps its height when the button goes", height[0], height[1])
+    })
+    picture("time-left")
+    step(() => { service.canChangeLimit = true; service.status = "held"; service.level = 95; service.watts = 0; service.secondsLeft = 0 }, () => {})
+
     // By keyboard.
     step(() => press("down", "down", "left", "left", "left"), () => {
       check("the keys point at a time", content.pointedRow !== null && content.pointed < history.result.slots - 1, true)
@@ -187,7 +224,7 @@ ShellRoot {
     })
     picture("everything")
     step(() => press("down", "down", "enter"), () => check("the charts are the last stop for the keys", [content.cursor, history.range], ["charts", "all"]))
-    step(() => press("up", "up", "left", "enter", "left", "enter", "left", "enter"), () => {
+    step(() => press("up", "left", "enter", "left", "enter", "left", "enter"), () => {
       check("of ranges picked in a row, the last one is shown", [history.range, history.resultRange, days()], ["day", "day", 1])
     })
 

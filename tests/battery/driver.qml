@@ -19,9 +19,10 @@ ShellRoot {
 
   FileView { id: limitFile; path: root.fakeDir + "/limit"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: hangFile; path: root.fakeDir + "/hang"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: callsFile; path: root.fakeDir + "/limit-calls"; blockAllReads: true; printErrors: false }
   FileView { id: hungFile; path: root.fakeDir + "/hung"; blockWrites: true; blockAllReads: true; printErrors: false }
 
-  // Whether a reading has begun to hang since hungFile was emptied.
+  // Whether a command has begun to hang since hungFile was emptied.
   function hung() {
     hungFile.reload()
     return hungFile.text() !== ""
@@ -98,6 +99,15 @@ ShellRoot {
     const item = named(name, contentOf(widget))
     return item && item.visible ? item.text : null
   }
+  function press() { named("limitButton", contentOf(panel)).clicked() }
+  function pressEnter() { contentOf(panel).activateRequested(0) }
+  // Every change of the charge limit asked for so far, by its command.
+  function changes() {
+    callsFile.reload()
+    return callsFile.text().trim().split("\n").filter(call => call !== "status").join(" ")
+  }
+  function changed() { return !service.changing && idle() }
+
   // What the bar shows, in order: the glyphs, then the percentage. Glyphs are
   // measured by an OpticalGlyph, which holds a Text of its own.
   function drawnItems(item) {
@@ -262,6 +272,85 @@ ShellRoot {
     timeLeft("with the charger in, no time is shown", { state: 1, secondsLeft: 12345 }, null)
     step(() => {}, () => { panel.destroy() })
 
+    // The button that charges to 100% once. tests/battery.test.sh checks that
+    // the presses here are all that ever changed the charge limit.
+    const once = "Charge to 100% once", stop = "Stop at the limit", working = "Changing…"
+    step(() => { panel = openPanel() }, () => {})
+    ;[
+      ["on", false, once], ["once", false, stop], ["off", false, null],
+      ["on", true, null], ["once", true, null], ["off", true, null]
+    ].forEach(([limit, onBattery, expected]) => step(() => { battery({ state: onBattery ? 2 : 5, limit: limit, onBattery: onBattery }); service.refresh() }, () =>
+      check("the button with the limit " + limit + (onBattery ? ", on battery" : ", charger in"), shownIn(panel, "limitButton"), expected)))
+    step(() => { service.changeLimit() }, () => check("nothing is changed while the button is not offered", changes(), ""), changed)
+
+    step(() => { battery({ state: 5, limit: "on" }); service.refresh() }, () => {})
+    step(() => {
+      press()
+      check("a press shows at once that it is working", shownIn(panel, "limitButton"), working)
+    }, () => {
+      check("a press charges to 100% once", changes(), "once")
+      check("a reading follows it, and the button then stops the charge", [service.limit, shownIn(panel, "limitButton")], ["once", stop])
+    }, changed)
+    step(() => {
+      contentOf(panel).moveRequested(0, 1)
+      contentOf(panel).moveRequested(0, -1)
+      check("the keys reach the button above the ranges", contentOf(panel).cursor, "limit")
+      pressEnter()
+      check("a press by keyboard shows at once that it is working", shownIn(panel, "limitButton"), working)
+    }, () => {
+      check("a second press, by keyboard, puts the limit back", changes(), "once on")
+      check("the button then offers it again", shownIn(panel, "limitButton"), once)
+    }, changed)
+
+    // Pressed again while the first press is still working. Omarchy's command
+    // turns the limit off before it notes the once, so a reading can see it off.
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press(); press(); pressEnter() }, () => {}, hung)
+    step(() => { battery({ limit: "off" }); service.refresh() }, () => {
+      check("a reading in the middle does not end the press", [service.limit, shownIn(panel, "limitButton")], ["off", working])
+      press()
+      pressEnter()
+    })
+    step(() => write(hangFile, ""), () => {
+      check("presses during another one are ignored", changes(), "once on once")
+      check("the press ends with the once active", shownIn(panel, "limitButton"), stop)
+    }, changed)
+
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("nothing is wrong yet", shownIn(panel, "limitError"), null))
+    step(() => { write(hangFile, "limit-fails"); press() }, () => {
+      check("a failed press is said in the panel", shownIn(panel, "limitError"), "Could not change the charge limit.")
+      check("the button is offered again after it", shownIn(panel, "limitButton"), once)
+    }, changed)
+    step(() => { write(hangFile, ""); press() }, () => {
+      check("the next press clears the error", shownIn(panel, "limitError"), null)
+      check("a failed press is not repeated by itself", changes(), "once on once once once")
+    }, changed)
+
+    // Started or ended elsewhere, as by omarchy-battery-limit in a terminal.
+    step(() => { battery({ limit: "on" }); service.refresh() }, () => check("a once ended elsewhere is noticed", shownIn(panel, "limitButton"), once))
+    step(() => { battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere is noticed", shownIn(panel, "limitButton"), stop))
+    step(press, () => check("a once started elsewhere can be stopped", changes(), "once on once once once on"), changed)
+
+    // Unplugged with the keys on the button.
+    step(() => { battery({ limit: "on", onBattery: true }); service.refresh() }, () => {
+      check("the keys leave the button when it goes", contentOf(panel).cursor, "range")
+      contentOf(panel).moveRequested(0, -1)
+      check("the keys do not reach a hidden button", contentOf(panel).cursor, "range")
+      panel.destroy()
+    })
+
+    // A press that hangs. Its time limit is shortened to keep this quick.
+    step(() => { battery({ limit: "on" }); restart({ changeTimeLimit: 0.3 }) }, () => { panel = openPanel() })
+    step(() => { write(hangFile, "limit"); press() }, () => {
+      check("a press that hangs is stopped and said", [changes(), shownIn(panel, "limitError")], ["once on once once once on once", "Could not change the charge limit."])
+      check("the button is offered again after a hang", shownIn(panel, "limitButton"), once)
+    }, changed)
+    step(() => write(hangFile, ""), () => {
+      panel.close()
+      panel.open()
+      check("an error that was seen is gone when the panel opens again", shownIn(panel, "limitError"), null)
+    })
+    step(() => {}, () => { panel.destroy() })
+
     // A reading that hangs. Its time limit is shortened to keep this quick.
     step(() => { write(hangFile, "read"); battery({ level: 97 }); restart({ timeLimit: 0.5 }) }, () => {
       check("a hung reading is stopped and reported", service.readFailed, true)
@@ -296,15 +385,16 @@ ShellRoot {
 
     // The checks above rely on this: with a gap, they would run before the reading.
     step(() => {
-      battery({ level: 72 })
+      battery({ level: 72, limit: "once" })
       service.refresh()
       check("a reading counts as busy from the moment it is asked for", service.busy(), true)
     }, () => {}, () => service.level === 72 && idle())
 
-    // Readings nobody asked for.
-    step(() => { battery({ level: 70 }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
+    // Readings nobody asked for, while the limit could be changed: that takes a press.
+    step(() => { battery({ level: 70, limit: "once" }); UPower.onBatteryChanged() }, () => check("plugging or unplugging takes a reading", service.level, 70))
     step(() => restart({ readingInterval: 100 }), () => {})
-    step(() => battery({ level: 71 }), () => check("a reading is taken every interval", service.level, 71), () => service.level === 71)
+    step(() => battery({ level: 71, limit: "on" }), () => check("a reading is taken every interval", service.level, 71), () => service.level === 71)
+    step(() => battery({ level: 75, limit: "on" }), () => {}, () => service.level === 75)
     step(() => restart(), () => {
       check("a reading ends within the reading interval",
         1000 * service.timeLimit < service.readingInterval && service.readingInterval === 30000, true)

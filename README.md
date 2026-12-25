@@ -61,7 +61,8 @@ replace anything that is not a link into this repo.
 
 ## Battery history
 
-`vieitesss.battery` only reads the battery; the 80% charge limit is Omarchy's.
+`vieitesss.battery` reads the battery, and changes charging only when you press
+[its button](#charge-to-100-once). The 80% charge limit is Omarchy's.
 
 While the shell runs, `vieitesss.battery` saves one sample a minute under
 `${XDG_STATE_HOME:-~/.local/state}/vieitesss.battery/history/`. The current
@@ -111,6 +112,24 @@ The icons come from the bar's font, which has to be a Nerd Font, version 3 or
 later. `tests/battery.test.sh <folder>` also saves a picture of all of them; it
 needs ImageMagick.
 
+### Charge to 100% once
+
+With the charger in and Omarchy's charge limit on, the battery panel has a
+button, "Charge to 100% once". It runs `omarchy-battery-limit once`. While that
+lasts, the button reads "Stop at the limit" and runs `omarchy-battery-limit on`,
+also when the charge to 100% was started elsewhere. Omarchy puts the limit back
+by itself at 100% or when you unplug.
+
+The panel says so if the command fails or takes more than 10 seconds. If it was
+stopped halfway, the limit can be left off; `omarchy-battery-limit status` tells,
+and `omarchy-battery-limit on` puts it back.
+
+### Time left
+
+On battery, the panel shows UPower's estimate of the time left. UPower has none
+just after unplugging, and then nothing is shown. Nor is it shown while charging,
+because UPower counts to 100% and not to the limit.
+
 ### Charts
 
 The battery panel charts the history: level, power, health and cycles, over the
@@ -126,9 +145,9 @@ last day, week (7 days), month (30 days) or everything.
   and running on battery, Power gives the mean of each.
 - With too few samples for a range, the panel says so and draws nothing.
 
-By keyboard, the arrows or `h` `j` `k` `l` move between the ranges and the
-charts, and along the charts; `Enter` picks a range, `Tab` goes to the next
-panel and `Esc` closes.
+By keyboard, the arrows or `h` `j` `k` `l` move between the charge button, the
+ranges and the charts, and along the charts; `Enter` presses the button or picks
+a range, `Tab` goes to the next panel and `Esc` closes.
 
 `thin.sh` reads the files, only while the panel is open and for at most 5
 seconds. It leaves out damaged lines, and reads a sample that is in both files
