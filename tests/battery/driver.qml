@@ -100,7 +100,10 @@ ShellRoot {
     return item && item.visible ? item.text : null
   }
   function press() { named("limitButton", contentOf(panel)).clicked() }
+  // Omarchy's key handler asks for this again and again while the key is held.
   function pressEnter() { contentOf(panel).activateRequested(0) }
+  // Up from wherever the keys are: the button is the first stop.
+  function toButton() { for (let i = 0; i < 3; i++) contentOf(panel).moveRequested(0, -1) }
   // Every change of the charge limit asked for so far, by its command.
   function changes() {
     callsFile.reload()
@@ -295,8 +298,7 @@ ShellRoot {
       check("a reading follows it, and the button then stops the charge", [service.limit, shownIn(panel, "limitButton")], ["once", stop])
     }, changed)
     step(() => {
-      contentOf(panel).moveRequested(0, 1)
-      contentOf(panel).moveRequested(0, -1)
+      toButton()
       check("the keys reach the button above the ranges", contentOf(panel).cursor, "limit")
       pressEnter()
       check("a press by keyboard shows at once that it is working", shownIn(panel, "limitButton"), working)
@@ -304,13 +306,19 @@ ShellRoot {
       check("a second press, by keyboard, puts the limit back", changes(), "once on")
       check("the button then offers it again", shownIn(panel, "limitButton"), once)
     }, changed)
+    step(() => pressEnter(), () => {
+      check("a key still held after the change does not press again", changes(), "once on")
+      toButton()
+      check("the arrow keys bring the cursor back to the button", contentOf(panel).cursor, "limit")
+    }, changed)
 
     // Pressed again while the first press is still working. Omarchy's command
     // turns the limit off before it notes the once, so a reading can see it off.
-    step(() => { write(hungFile, ""); write(hangFile, "limit"); press(); press(); pressEnter() }, () => {}, hung)
+    step(() => { write(hungFile, ""); write(hangFile, "limit"); press(); press(); toButton(); pressEnter() }, () => {}, hung)
     step(() => { battery({ limit: "off" }); service.refresh() }, () => {
       check("a reading in the middle does not end the press", [service.limit, shownIn(panel, "limitButton")], ["off", working])
       press()
+      toButton()
       pressEnter()
     })
     step(() => write(hangFile, ""), () => {
@@ -333,8 +341,19 @@ ShellRoot {
     step(() => { battery({ limit: "once" }); service.refresh() }, () => check("a once started elsewhere is noticed", shownIn(panel, "limitButton"), stop))
     step(press, () => check("a once started elsewhere can be stopped", changes(), "once on once once once on"), changed)
 
+    // Everything else there is to do in the panel, while a press would change the limit.
+    step(() => {
+      toButton()
+      contentOf(panel).closeRequested()
+      check("the panel closes", panel.opened, false)
+      panel.open()
+      pressEnter()
+    }, () => {
+      check("a panel opened again has no cursor, so Enter does nothing", [contentOf(panel).cursor, changes()], ["", "once on once once once on"])
+    }, changed)
+
     // Unplugged with the keys on the button.
-    step(() => { battery({ limit: "on", onBattery: true }); service.refresh() }, () => {
+    step(() => { toButton(); battery({ limit: "on", onBattery: true }); service.refresh() }, () => {
       check("the keys leave the button when it goes", contentOf(panel).cursor, "range")
       contentOf(panel).moveRequested(0, -1)
       check("the keys do not reach a hidden button", contentOf(panel).cursor, "range")
