@@ -402,6 +402,13 @@ ShellRoot {
     })
     step(() => {}, () => check("a write that hangs is stopped and reported", service.recordFailed, true), recorded)
     step(() => { write(hangFile, ""); sample(390, {}) }, () => check("recording goes on after it", [history("2026-02").length, service.recordFailed], [4, false]), recorded)
+    // The write outlasts this step's deadline, so a hold that waited for it would fail.
+    step(() => { write(hangFile, "record"); now = january + 450; battery({ level: 93 }); restart({ clock: () => now * 1000, timeLimit: 20 }) },
+      () => {}, () => idle() && service.recording())
+    step(() => { battery({ level: 96 }); restart({ clock: () => now * 1000 }) }, () => {
+      check("the hold does not wait for a write left hanging by a restart", [limit(), service.recording()], ["on", true])
+    })
+    step(() => write(hangFile, ""), () => check("that minute is recorded once", [history("2026-02").length, service.recordFailed], [5, false]), recorded)
     step(() => restart(), () => {})
 
     step(() => {}, () => {

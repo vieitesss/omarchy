@@ -117,6 +117,29 @@ for broken in 'exit 1' 'case $1 in -d*) exec /usr/bin/gzip "$@" ;; *) echo rubbi
     check "it is compressed at the next sample" "$(ls -A "$history")" "$(lines 2026-01.csv.gz 2026-02.csv)"
 done
 
+# Fakes that log each command, fail the one in $FAILS, and run the rest.
+mkdir "$work_root/spy"
+cat > "$work_root/spy/spy" <<'FAKE'
+#!/bin/bash
+command="${0##*/} $*"
+echo "$command" >> "$LOG"
+if [[ $command == 'sync -- '*.csv ]]; then tail -n 1 -- "$2" >> "$LOG"; fi
+[ "$command" != "${FAILS-}" ] || exit 1
+PATH=/usr/bin exec "${0##*/}" "$@"
+FAKE
+chmod +x "$work_root/spy/spy"
+for tool in cmp gzip head ln mkdir rm sync tail truncate wc; do ln -s spy "$work_root/spy/$tool"; done
+export LOG="$work_root/log"
+spied() { : > "$LOG"; PATH="$work_root/spy:$PATH" "$record" "$@" 2> /dev/null; }
+
+fresh
+"$record" "$history" "$january,$values" > /dev/null
+spied "$history" "$february,$values" > /dev/null
+check "the sample, the compressed month and its name are on the disk before the month is removed" \
+    "$(grep -E '^(sync|ln|rm --|[0-9])' "$LOG")" \
+    "$(lines "sync -- 2026-02.csv" "$february,$values" "sync -- .compressing" \
+        "ln -- .compressing 2026-01.csv.gz" "sync -- ." "rm -- 2026-01.csv")"
+
 # A folder that cannot be written.
 fresh
 mkdir "$(dirname "$history")/history"

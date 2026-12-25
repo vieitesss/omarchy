@@ -51,10 +51,11 @@ FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
 touch "$work_root/fake/hang" "$work_root/fake/slow"
 
-# Hangs in place of the first command record.sh runs.
+# Hangs in place of the first command record.sh runs, until it is killed or let go.
 cat > "$work_root/bin/mkdir" <<'FAKE'
 #!/bin/bash
-if [ "$(cat "$FAKE_DIR/hang")" = record ]; then trap '' TERM; sleep 20; fi
+trap '' TERM
+while [ "$(cat "$FAKE_DIR/hang")" = record ]; do sleep 0.01; done
 exec /usr/bin/mkdir "$@"
 FAKE
 chmod +x "$work_root/bin/mkdir"
