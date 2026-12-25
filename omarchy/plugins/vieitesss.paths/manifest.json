@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "vieitesss.paths",
+  "name": "Paths",
+  "version": "1.0.0",
+  "author": "vieitesss",
+  "description": "Find a path and type it into the focused window",
+  "kinds": ["overlay"],
+  "entryPoints": { "overlay": "Paths.qml" }
+}

@@ -1,0 +1,218 @@
+// Terminal-style lock screen: a login prompt on a solid background.
+//
+// Only this file differs from Omarchy's omarchy.lock. Service.qml (PAM,
+// session lock, idle) is the cloned original, so the properties, signals and
+// functions here are the interface it expects and must stay.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+
+Item {
+  id: root
+
+  // Set by Service.qml. This design draws no wallpaper, so the background ones
+  // are accepted and ignored.
+  property string backgroundPath: ""
+  property string videoPosterPath: ""
+  property int backgroundVersion: 0
+  property string backgroundVersionPrefix: "v"
+  property size wallpaperDecodeSize: Qt.size(0, 0)
+  property bool loadBackground: true
+  property bool fingerprintConfigured: false
+  property bool fingerprintUnavailable: false
+  property bool authenticatingPassword: false
+  property string failureMessage: ""
+  property int failedAttempts: 0
+  property bool inputEnabled: true
+  property string passwordText: ""
+  property bool syncingPasswordText: false
+  property bool blinkOn: true
+
+  readonly property string userName: String(Quickshell.env("USER") || "user")
+  readonly property string hostName: String(hostFile.text() || "").trim() || "localhost"
+  readonly property int fontSize: Math.round(Style.font.heading * 1.25)
+
+  signal submitPassword(string password)
+  signal passwordTextEdited(string password)
+  signal clearFailureRequested()
+  signal wakeRequested()
+
+  function forcePasswordFocus() {
+    passwordInput.forceActiveFocus()
+  }
+
+  function clearPassword() {
+    passwordTextEdited("")
+  }
+
+  // Waking a DPMS-blanked display can stall the compositor for seconds while
+  // the monitor modesets, so the wake key's release arrives late and client-side
+  // key repeat floods the field with that character. A held key has no business
+  // typing a password; only holding Backspace/Delete to clear stays useful.
+  function dropsAutoRepeat(key) {
+    return key !== Qt.Key_Backspace && key !== Qt.Key_Delete
+  }
+
+  function syncPasswordText() {
+    if (passwordInput.text === passwordText) return
+    syncingPasswordText = true
+    passwordInput.text = passwordText
+    syncingPasswordText = false
+  }
+
+  // The field loses focus while a password is checked (it is disabled then),
+  // and forcing focus onto it would not stick until the check ends.
+  function restorePasswordFocus() {
+    if (inputEnabled && passwordInput.enabled && !passwordInput.activeFocus) forcePasswordFocus()
+  }
+
+  onPasswordTextChanged: syncPasswordText()
+  onInputEnabledChanged: {
+    if (inputEnabled) Qt.callLater(forcePasswordFocus)
+  }
+
+  // A VT switch takes the keyboard away and Qt drops the field's focus with it.
+  Window.onActiveFocusItemChanged: Qt.callLater(restorePasswordFocus)
+  Component.onCompleted: {
+    syncPasswordText()
+    if (inputEnabled) Qt.callLater(forcePasswordFocus)
+  }
+
+  FileView {
+    id: hostFile
+    path: "/etc/hostname"
+    blockLoading: true
+  }
+
+  SystemClock {
+    id: clock
+    precision: SystemClock.Seconds
+  }
+
+  Timer {
+    interval: 530
+    repeat: true
+    running: root.inputEnabled && !Style.reduceMotion
+    onTriggered: root.blinkOn = !root.blinkOn
+    onRunningChanged: root.blinkOn = true
+  }
+
+  component Line: Text {
+    textFormat: Text.PlainText
+    color: Commons.Color.foreground
+    font.family: Style.font.family
+    font.pixelSize: root.fontSize
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    color: Commons.Color.background
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      onClicked: { root.wakeRequested(); root.forcePasswordFocus() }
+      onPositionChanged: root.wakeRequested()
+    }
+
+    Column {
+      id: console_
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: 48
+      spacing: Math.round(root.fontSize * 0.4)
+
+      Line { text: "Omarchy " + root.hostName + " tty1" }
+      Line {
+        text: Qt.formatDateTime(clock.date, "ddd d MMM yyyy  HH:mm:ss")
+        opacity: 0.66
+      }
+      Item { width: 1; height: root.fontSize }
+      Line { text: root.hostName + " login: " + root.userName }
+
+      Row {
+        width: parent.width
+
+        Line {
+          id: prompt
+          text: "Password: "
+        }
+
+        TextInput {
+          id: passwordInput
+          width: parent.width - prompt.width
+          height: prompt.height
+          clip: true
+          activeFocusOnPress: true
+          enabled: root.inputEnabled && !root.authenticatingPassword
+          readOnly: root.authenticatingPassword
+          echoMode: TextInput.Password
+          passwordCharacter: "\u25CF"
+          passwordMaskDelay: 0
+          color: Commons.Color.foreground
+          selectionColor: Commons.Color.lock.selection
+          selectedTextColor: Commons.Color.foreground
+          font.family: Style.font.family
+          font.pixelSize: root.fontSize
+          // The block cursor below replaces the built-in one.
+          cursorDelegate: Item {}
+
+          onTextChanged: {
+            if (!root.syncingPasswordText) root.passwordTextEdited(text)
+            if (text.length > 0) root.wakeRequested()
+            if (text.length > 0 && root.failureMessage.length > 0) root.clearFailureRequested()
+          }
+
+          onAccepted: {
+            var submitted = root.passwordText
+            root.passwordTextEdited("")
+            if (submitted.length > 0) root.submitPassword(submitted)
+          }
+
+          Keys.onPressed: function(event) {
+            root.wakeRequested()
+            if (event.isAutoRepeat && root.dropsAutoRepeat(event.key)) {
+              event.accepted = true
+              return
+            }
+            if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
+              root.passwordTextEdited("")
+              event.accepted = true
+            }
+          }
+
+          Rectangle {
+            x: passwordInput.cursorRectangle.x
+            width: Math.round(root.fontSize * 0.6)
+            height: parent.height
+            color: Commons.Color.foreground
+            visible: !root.authenticatingPassword && root.blinkOn
+          }
+        }
+      }
+
+      Line {
+        visible: root.authenticatingPassword
+        text: Commons.I18n.t("lock.checking")
+      }
+      Line {
+        visible: !root.authenticatingPassword && root.failureMessage.length > 0
+        text: root.failureMessage
+        color: Commons.Color.lock.textError
+      }
+      Line {
+        visible: root.fingerprintConfigured && !root.fingerprintUnavailable
+        text: "󰈷"
+        opacity: 0.66
+      }
+      Line {
+        visible: root.fingerprintConfigured && root.fingerprintUnavailable
+        text: Commons.I18n.t("lock.fingerprintUnavailable")
+        color: Commons.Color.lock.textError
+      }
+    }
+  }
+}
