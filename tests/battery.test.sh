@@ -8,9 +8,6 @@ work_root=$(mktemp -d "${TMPDIR:-/tmp}/omarchy-battery-test.XXXXXX") || exit 1
 trap 'rm -rf "$work_root"' EXIT
 failed=0
 
-QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner \
-    -input "$repo_root/tests/battery/tst_hold_rule.qml" || failed=1
-
 mkdir -p "$work_root/bin" "$work_root/config" "$work_root/home" "$work_root/run" "$work_root/fake"
 chmod 700 "$work_root/run"
 cp -- "$repo_root/tests/battery/driver.qml" "$work_root/config/shell.qml"
@@ -23,7 +20,7 @@ ln -sf "$repo_root/tests/battery/ui/KeyboardPanel.qml" "$work_root/config/Ui/"
 # Answers the plugin's two property reads: the battery's seven, then the charger.
 cat > "$work_root/bin/busctl" <<'FAKE'
 #!/bin/bash
-if [ "$(cat "$FAKE_DIR/hang")" = read ]; then trap '' TERM; sleep 20; fi
+if [ "$(cat "$FAKE_DIR/hang")" = read ]; then trap '' TERM; echo yes > "$FAKE_DIR/hung"; sleep 20; fi
 case "$*" in
     *" get-property "*OnBattery) tail -n 1 "$FAKE_DIR/reading" ;;
     *" get-property "*) head -n 7 "$FAKE_DIR/reading" ;;
@@ -31,28 +28,16 @@ case "$*" in
 esac
 FAKE
 
-# Stands in for Omarchy's charge limit command, which would switch the real battery.
+# Stands in for Omarchy's charge limit command, which would switch the real
+# battery. The plugin may only ask for the limit.
 cat > "$work_root/bin/omarchy-battery-limit" <<'FAKE'
 #!/bin/bash
-case "$*" in
-    status) cat "$FAKE_DIR/limit" ;;
-    on|off)
-        echo "$1" >> "$FAKE_DIR/calls"
-        # A hang that ignores a polite stop, and a slow call whose change lands
-        # from a child process, as the real command's does.
-        if [ "$(cat "$FAKE_DIR/hang")" = "$1" ]; then trap '' TERM; sleep 20; fi
-        if [ "$(cat "$FAKE_DIR/slow")" = "$1" ]; then
-            bash -c 'until [ ! -s "$FAKE_DIR/slow" ]; do sleep 0.01; done; printf "%s" "$1" > "$FAKE_DIR/limit"; echo "$1" > "$FAKE_DIR/landed"' _ "$1"
-            exit
-        fi
-        [ ! -s "$FAKE_DIR/fail" ] || exit 1
-        printf '%s' "$1" > "$FAKE_DIR/limit"
-        ;;
-    *) echo "unexpected omarchy-battery-limit call: $*" >> "$FAKE_DIR/unexpected"; exit 2 ;;
-esac
+echo "$*" >> "$FAKE_DIR/limit-calls"
+[ "$*" = status ] || exit 2
+cat "$FAKE_DIR/limit"
 FAKE
 chmod +x "$work_root/bin/busctl" "$work_root/bin/omarchy-battery-limit"
-touch "$work_root/fake/hang" "$work_root/fake/slow"
+touch "$work_root/fake/hang"
 
 # Hangs in place of the first command record.sh runs, until it is killed or let go.
 cat > "$work_root/bin/mkdir" <<'FAKE'
@@ -96,11 +81,27 @@ output=$(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME \
     QT_QPA_PLATFORM=offscreen timeout 60 quickshell -p "$work_root/config" --no-color 2>&1)
 printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
 
-# The driver makes one save fail on purpose; any other warning from the plugin counts.
 if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
-    || grep -F "$repo_root" <<< "$output" | grep -v 'Write of .*/hold failed' | grep -qE 'WARN|ERROR'; then
+    || grep -F "$repo_root" <<< "$output" | grep -qE 'WARN|ERROR'; then
     printf '%s\n' "$output" >&2
     failed=1
+fi
+
+# The plugin only reads: no run of the driver changed a charge setting, and no
+# file has another way to, even one the driver does not reach.
+limit_calls=$(sort -u "$work_root/fake/limit-calls")
+if [ "$limit_calls" = status ]; then
+    echo "ok - the plugin only asks omarchy-battery-limit for its status"
+else
+    printf 'not ok - the plugin only asks omarchy-battery-limit for its status\n  it ran: %q\n' "$limit_calls"
+    failed=1
+fi
+if changes=$(grep -rnE 'battery-limit|busctl|ChargeThreshold|charge_(control|types|behaviour)' "$repo_root/omarchy/plugins/vieitesss.battery" \
+    | grep -vE 'omarchy-battery-limit status\)|busctl --system --json=short get-property '); then
+    printf 'not ok - no file of the plugin can change a charge setting\n%s\n' "$changes"
+    failed=1
+else
+    echo "ok - no file of the plugin can change a charge setting"
 fi
 if [ -e "$work_root/fake/unexpected" ]; then
     cat "$work_root/fake/unexpected" >&2

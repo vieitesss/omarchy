@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Charts.js" as Charts
 
-// What the battery panel shows: the readings with their charts, and the hold.
+// What the battery panel shows: the readings with their charts.
 PanelKeyCatcher {
   id: root
 
@@ -34,7 +34,7 @@ PanelKeyCatcher {
   readonly property var pointedRow: charted && pointed >= 0 ? shown.rows.find(row => row.slot === pointed) || null : null
   onShownChanged: if (shown === null || pointed >= shown.slots) pointed = -1
 
-  // The keyboard cursor: on a range, on the charts, or on the hold.
+  // The keyboard cursor: on a range or on the charts.
   property string cursor: ""
   property int rangeCursor: 0
 
@@ -43,18 +43,14 @@ PanelKeyCatcher {
   onMoveRequested: (dx, dy) => {
     if (cursor === "") return moveTo("range")
     if (dy !== 0) {
-      const stops = charted ? ["range", "charts", "hold"] : ["range", "hold"]
-      moveTo(stops[Math.max(0, Math.min(stops.length - 1, stops.indexOf(cursor) + dy))])
+      moveTo(dy > 0 && charted ? "charts" : "range")
     } else if (cursor === "range") {
       rangeCursor = Math.max(0, Math.min(ranges.length - 1, rangeCursor + dx))
     } else if (cursor === "charts") {
       pointed = Math.max(0, Math.min(shown.slots - 1, pointed + dx * Math.ceil(shown.slots / 96)))
     }
   }
-  onActivateRequested: {
-    if (cursor === "range") reader.range = ranges[rangeCursor]
-    else if (cursor === "hold") toggleHold()
-  }
+  onActivateRequested: if (cursor === "range") reader.range = ranges[rangeCursor]
   onCloseRequested: widget.close()
   onTabRequested: direction => widget.switchPanel(direction)
 
@@ -64,8 +60,6 @@ PanelKeyCatcher {
     if (stop === "range") rangeCursor = ranges.indexOf(reader.range)
     pointed = stop === "charts" ? shown.slots - 1 : -1
   }
-
-  function toggleHold() { if (service) service.setHold(!service.hold) }
 
   function percent(value, decimals) { return Commons.I18n.formatNumber(value, decimals || 0) + "%" }
   function watts(value) { return Commons.I18n.formatNumber(value, 1) + " W" }
@@ -229,15 +223,6 @@ PanelKeyCatcher {
         label: strings.t("cycles")
         value: root.reading(now => Commons.I18n.formatNumber(now.cycles), then => Commons.I18n.formatNumber(then.cycles.high))
       }
-    }
-
-    Toggle {
-      width: parent.width
-      label: strings.t("hold")
-      description: root.widget.ready && root.service.paused ? strings.t("holdPaused") : strings.t("holdDescription")
-      checked: root.service !== null && root.service.hold
-      hasCursor: root.cursor === "hold"
-      onClicked: root.toggleHold()
     }
 
     Words {

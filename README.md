@@ -61,6 +61,8 @@ replace anything that is not a link into this repo.
 
 ## Battery history
 
+`vieitesss.battery` only reads the battery; the 80% charge limit is Omarchy's.
+
 While the shell runs, `vieitesss.battery` saves one sample a minute under
 `${XDG_STATE_HOME:-~/.local/state}/vieitesss.battery/history/`. The current
 month is `YYYY-MM.csv`; finished months are compressed to `YYYY-MM.csv.gz`.
@@ -82,7 +84,7 @@ Each file starts with a header line. Values have at most two decimals.
 | `charger` | 1 with the charger in, 0 on battery |
 | `full_wh` | Energy when full, Wh |
 | `cycles` | Charge cycles |
-| `long_life` | 1 with Long Life on, 0 with it off |
+| `long_life` | 1 with Omarchy's charge limit (Long Life) on, 0 with it off |
 
 Battery health is `full_wh` divided by the design capacity, 70 Wh for this
 battery.
@@ -104,9 +106,9 @@ last day, week (7 days), month (30 days) or everything.
 - Point at a chart to read all four at that time.
 - With too few samples for a range, the panel says so and draws nothing.
 
-By keyboard, the arrows or `h` `j` `k` `l` move between the ranges, the charts
-and the hold, and along the charts; `Enter` picks, `Tab` goes to the next panel
-and `Esc` closes.
+By keyboard, the arrows or `h` `j` `k` `l` move between the ranges and the
+charts, and along the charts; `Enter` picks a range, `Tab` goes to the next
+panel and `Esc` closes.
 
 `thin.sh` reads the files, only while the panel is open and for at most 5
 seconds. It leaves out damaged lines, and reads a sample that is in both files

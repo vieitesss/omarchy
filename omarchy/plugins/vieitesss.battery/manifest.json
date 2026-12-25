@@ -4,8 +4,8 @@
   "name": "Battery",
   "version": "1.0.0",
   "author": "vieitesss",
-  "description": "Shows the battery and holds it at a 95% maximum",
+  "description": "Shows the battery and charts its history",
   "kinds": ["service", "bar-widget"],
   "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
-  "barWidget": { "displayName": "Battery", "description": "Shows the battery and holds it at a 95% maximum", "category": "System", "allowMultiple": false, "defaultSection": "right" }
+  "barWidget": { "displayName": "Battery", "description": "Shows the battery and charts its history", "category": "System", "allowMultiple": false, "defaultSection": "right" }
 }

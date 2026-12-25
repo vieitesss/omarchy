@@ -19,10 +19,7 @@ BarWidget {
 
   readonly property bool ready: service !== null && service.ready
   readonly property string statusText: ready ? strings.t("status." + service.status) : ""
-  readonly property string errorText: service === null ? ""
-    : service.readFailed ? strings.t("readFailed")
-    : service.switchFailed ? strings.t("switchFailed")
-    : service.saveFailed ? strings.t("saveFailed") : ""
+  readonly property string errorText: service !== null && service.readFailed ? strings.t("readFailed") : ""
   readonly property string historyText: service === null ? ""
     : service.recordFailed ? strings.t("recordFailed")
     : service.recordingSince > 0 ? strings.t("recordingSince").arg(new Date(service.recordingSince)

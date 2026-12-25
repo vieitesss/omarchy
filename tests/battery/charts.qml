@@ -33,16 +33,11 @@ ShellRoot {
     property real watts: 0
     property real health: 95.7
     property int cycles: 670
-    property bool hold: true
-    property bool paused: false
     property bool readFailed: false
-    property bool switchFailed: false
-    property bool saveFailed: false
     property bool recordFailed: false
     property double recordingSince: 1767571200000
     property int refreshes: 0
     function refresh() { refreshes++ }
-    function setHold(on) { hold = on }
   }
 
   FloatingWindow {
@@ -162,7 +157,7 @@ ShellRoot {
       check("everything is longer than a month", days() > 38, true)
     })
     picture("everything")
-    step(() => press("down", "down", "enter"), () => check("the hold is switched by keyboard", service.hold, false))
+    step(() => press("down", "down", "enter"), () => check("the charts are the last stop for the keys", [content.cursor, history.range], ["charts", "all"]))
     step(() => press("up", "up", "left", "enter", "left", "enter", "left", "enter"), () => {
       check("of ranges picked in a row, the last one is shown", [history.range, history.resultRange, days()], ["day", "day", 1])
     })
@@ -181,6 +176,8 @@ ShellRoot {
     step(() => open("none"), () => {
       check("no history is said", content.historyMessage !== "" && !content.charted && content.shown === null, true)
       messages.none = content.historyMessage
+      press("down", "down")
+      check("without charts the keys stay on the ranges", content.cursor, "range")
     })
     picture("no-history")
     step(() => open("new"), () => {

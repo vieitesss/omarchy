@@ -5,7 +5,7 @@ import "Charts.js" as Charts
 
 // Reads the recorded history for the charts, thinned to what they can show, in
 // a process of its own while `active`. Shares no process or lock with
-// Service.qml, so a read that is slow or hangs delays neither hold nor recorder.
+// Service.qml, so a read that is slow or hangs delays neither reading nor recording.
 Scope {
   id: root
 
