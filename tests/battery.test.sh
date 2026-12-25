@@ -88,7 +88,8 @@ if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output
 fi
 
 # The plugin only reads: no run of the driver changed a charge setting, and no
-# file has another way to, even one the driver does not reach.
+# file has another way to, even one the driver does not reach. "omarchy battery
+# limit" is the same command as omarchy-battery-limit.
 limit_calls=$(sort -u "$work_root/fake/limit-calls")
 if [ "$limit_calls" = status ]; then
     echo "ok - the plugin only asks omarchy-battery-limit for its status"
@@ -96,7 +97,7 @@ else
     printf 'not ok - the plugin only asks omarchy-battery-limit for its status\n  it ran: %q\n' "$limit_calls"
     failed=1
 fi
-if changes=$(grep -rnE 'battery-limit|busctl|ChargeThreshold|charge_(control|types|behaviour)' "$repo_root/omarchy/plugins/vieitesss.battery" \
+if changes=$(grep -rnE 'battery[^[:alnum:]]+limit|busctl|ChargeThreshold|charge_(control|types|behaviour)' "$repo_root/omarchy/plugins/vieitesss.battery" \
     | grep -vE 'omarchy-battery-limit status\)|busctl --system --json=short get-property '); then
     printf 'not ok - no file of the plugin can change a charge setting\n%s\n' "$changes"
     failed=1
