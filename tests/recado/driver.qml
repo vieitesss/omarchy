@@ -763,6 +763,19 @@ ShellRoot {
           [c.cursor !== "", c.cursor === first.entryAddress, hasCursorIn(first), hasCursorIn(now[1])],
           [true, true, true, false])
       })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "d20", address: "recado://local/d20", depth: 20, state: "asking", dir: "~/deep" }
+        ] }]
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines[0].agents[0].depth === 20
+        && contentOf(root.widget) !== null && orderedAgentRows(root.widget).length === 1
+        && rowText(root.widget, "recado://local/d20", "stateLabel") === "asking", () => {
+        var row = orderedAgentRows(root.widget)[0]
+        var state = firstNamed(row, "stateLabel")
+        check("a row at depth 20 shows its state in full",
+          [state.width > 0, state.text, state.truncated], [true, "asking", false])
+      })
       step(() => root.stopCurrent(), () => true)
       return
     }
