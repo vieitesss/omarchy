@@ -6,5 +6,22 @@
   "reason.old": "recado is too old for the stream",
   "reason.invalid": "recado printed a line that could not be read",
   "reason.ended": "recado stopped",
-  "reason.silent": "recado stopped answering"
+  "reason.silent": "recado stopped answering",
+  "summary.none": "nothing waiting on you",
+  "summary.waiting": {
+    "one": "%1 waiting on you",
+    "other": "%1 waiting on you"
+  },
+  "machine.local": "This machine",
+  "machine.connecting": "%1 · connecting",
+  "machine.unreachable": "%1 · unreachable: %2",
+  "machine.unreachableSince": "%1 · unreachable since %2: %3",
+  "machine.noAgents": "no agents",
+  "state.busy": "busy",
+  "state.asking": "asking",
+  "state.idle": "idle",
+  "state.gone": "gone",
+  "state.unknown": "unknown",
+  "state.waiting": "waiting",
+  "subagent": "Subagent"
 }

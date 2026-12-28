@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests the recado plugin against a fake recado: no real shell or recado is
-# needed. Give a folder to also save pictures of the bar widget there, in every
-# state; that needs ImageMagick.
+# needed. Give a folder to also save pictures of the bar widget and the panel
+# there, in every scenario and both themes; that needs ImageMagick.
 set -uo pipefail
 
 repo_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
@@ -16,6 +16,7 @@ cp -- "$repo_root/tests/recado/driver.qml" "$work_root/config/shell.qml"
 ln -s /usr/share/omarchy/shell/Commons "$work_root/config/Commons"
 mkdir "$work_root/config/Ui"
 ln -s /usr/share/omarchy/shell/Ui/* "$work_root/config/Ui/"
+ln -sf "$repo_root/tests/recado/ui/KeyboardPanel.qml" "$work_root/config/Ui/"
 
 # Prints sample stream lines from the fake directory. The mode says how this
 # stream behaves; normal mode reprints the snapshot whenever the file changes
@@ -82,20 +83,20 @@ for dir in "$work_root/bin" "$work_root/nobin"; do
 done
 
 run_driver() {
-    local scenario=$1 home=$2 path=$3 fake=$4
+    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-}
     mkdir -p "$fake"
     head -c 1048600 /dev/zero | tr '\0' x > "$fake/oversize"
     env -u WAYLAND_DISPLAY -u XDG_STATE_HOME LC_NUMERIC=C \
         HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
         PATH="$path" FAKE_DIR="$fake" PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado" \
-        RECADO_SCENARIO="$scenario" \
+        OMARCHY_LANGUAGE_FILE="$language_file" RECADO_SCENARIO="$scenario" \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         timeout 90 quickshell -p "$work_root/config" --no-color 2>&1
 }
 
 run_case() {
-    local scenario=$1 home=$2 path=$3 fake=$4 output
-    output=$(run_driver "$scenario" "$home" "$path" "$fake")
+    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-} output
+    output=$(run_driver "$scenario" "$home" "$path" "$fake" "$language_file")
     printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
     if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
         || grep -F "$repo_root/omarchy/plugins/vieitesss.recado" <<< "$output" | grep -qE 'WARN|ERROR'; then
@@ -105,7 +106,12 @@ run_case() {
     return 0
 }
 
+printf 'ar\n' > "$work_root/lang-ar"
+printf 'es\n' > "$work_root/lang-es"
 run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
+run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
+run_case spanish "$work_root/home-main" "$work_root/bin" "$work_root/fake-spanish" "$work_root/lang-es"
+run_case mirror "$work_root/home-main" "$work_root/bin" "$work_root/fake-mirror" "$work_root/lang-ar"
 run_case localbin "$work_root/home-local" "$work_root/nobin" "$work_root/fake-local"
 run_case missing "$work_root/home-missing" "$work_root/nobin" "$work_root/fake-missing"
 
@@ -152,6 +158,15 @@ else
     failed=1
 fi
 
+en_keys=$(grep -o '^  "[^"]*"' "$repo_root/omarchy/plugins/vieitesss.recado/i18n/en.json")
+es_keys=$(grep -o '^  "[^"]*"' "$repo_root/omarchy/plugins/vieitesss.recado/i18n/es.json")
+if [ -n "$en_keys" ] && [ "$en_keys" = "$es_keys" ]; then
+    echo "ok - both languages have the same texts"
+else
+    echo "not ok - both languages have the same texts"
+    failed=1
+fi
+
 # The folder argument saves a picture of the widget in every state.
 if [ $# -gt 0 ]; then
     mkdir -p "$1"
@@ -175,6 +190,32 @@ if [ $# -gt 0 ]; then
         echo "not ok - could not save pictures in $1"
         failed=1
     fi
+
+    cp -- "$repo_root/tests/recado/panel.qml" "$work_root/config/shell.qml"
+    mkdir -p "$work_root/panels"
+    for theme in tokyo-night catppuccin-latte; do
+        home=$(mktemp -d "$work_root/XXXXXX")
+        mkdir -p "$home/.local/state/omarchy/current/theme" "$work_root/panels/$theme"
+        cp -- "/usr/share/omarchy/themes/$theme/colors.toml" "$home/.local/state/omarchy/current/theme/"
+        env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u XDG_CONFIG_HOME LC_NUMERIC=C \
+            HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
+            PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado" \
+            PICTURE_DIR="$work_root/panels/$theme" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            timeout 60 quickshell -p "$work_root/config" --no-color \
+            > "$work_root/panels/$theme.log" 2>&1 \
+            || { cat "$work_root/panels/$theme.log" >&2; failed=1; }
+    done
+    for name in tree nobody unreachable failing many; do
+        if magick \( "$work_root/panels/tokyo-night/$name.png" \
+            "$work_root/panels/catppuccin-latte/$name.png" +append \) \
+            "$1/recado-panel-$name.png"; then
+            echo "ok - saved $1/recado-panel-$name.png"
+        else
+            echo "not ok - could not save $1/recado-panel-$name.png"
+            failed=1
+        fi
+    done
 fi
 
 [ "$failed" -eq 0 ] && echo "recado tests passed"

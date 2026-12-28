@@ -21,6 +21,13 @@ ShellRoot {
   property int savedPid: 0
   property int goodStartIndex: -1
   property int startBase: 0
+  property var extraWidget: null
+  property var savedItem: null
+  property double savedY: 0
+  property string savedText: ""
+  property double savedNow: 0
+  property double waitUntil: 0
+  property int savedCount: 0
 
   FileView { id: modeFile; path: root.fakeDir + "/mode"; blockAllReads: true; printErrors: false }
   FileView { id: snapshotFile; path: root.fakeDir + "/snapshot"; blockAllReads: true; printErrors: false }
@@ -94,19 +101,46 @@ ShellRoot {
       Qt.exit(1)
     }
   }
-  Item { id: stage }
-  function makeWidget() {
+  component TestBar: QtObject {
+    property var calls: []
+    property bool vertical: false
+    property int barSize: Commons.Style.bar.sizeHorizontal
+    property string fontFamily: Commons.Style.font.family
+    property color barForeground: Commons.Color.foreground
+    property color urgent: Commons.Color.urgent
+    property bool foregroundAnimationEnabled: false
+    property var shell: null
+    property var activePopout: null
+    function switchPanelFrom(owner, direction) {
+      calls = calls.concat([[owner, direction]])
+      return true
+    }
+  }
+  TestBar { id: testBar }
+
+  FloatingWindow {
+    visible: true
+    implicitWidth: 800
+    implicitHeight: 800
+    color: "transparent"
+    Item { id: stage; anchors.fill: parent }
+  }
+  function makeWidgetOn(targetService, targetBar) {
     var component = Qt.createComponent("file://" + Quickshell.env("PLUGIN_DIR") + "/BarWidget.qml")
     if (component.status !== Component.Ready) {
       console.log("not ok - widget loads: " + component.errorString())
       Qt.exit(1)
       return null
     }
-    widget = component.createObject(stage, { service: service, bar: null })
+    return component.createObject(stage, { service: targetService, bar: targetBar || null })
+  }
+  function makeWidget() {
+    widget = makeWidgetOn(service)
     return widget
   }
   function stopCurrent() {
     if (widget) { widget.destroy(); widget = null }
+    if (extraWidget) { extraWidget.destroy(); extraWidget = null }
     if (service) { service.destroy(); service = null }
   }
 
@@ -126,6 +160,164 @@ ShellRoot {
     return Array.from(item.children || []).reduce((all, child) => all.concat(drawnItems(child)), [])
   }
   function drawn(shown) { return drawnItems(shown).map(item => item.text) }
+
+  function contentOf(shown) {
+    var panel = Array.from(shown.children || []).find(child => child.objectName === "panel")
+    return panel ? panel.loadedContent : null
+  }
+  function collectNamed(item, name, out) {
+    if (!item || item.visible === false) return
+    if (item.objectName === name) out.push(item)
+    var kids = Array.from(item.children || [])
+    for (var i = 0; i < kids.length; i++) collectNamed(kids[i], name, out)
+  }
+  function namedIn(item, name) {
+    var out = []
+    collectNamed(item, name, out)
+    return out
+  }
+  function firstNamed(item, name) {
+    var all = namedIn(item, name)
+    return all.length ? all[0] : null
+  }
+  function textOf(item, name) {
+    var found = firstNamed(item, name)
+    return found && found.text !== undefined ? found.text : null
+  }
+  function rowOf(widget, address) {
+    var content = contentOf(widget)
+    if (!content) return null
+    var rows = namedIn(content, "entry")
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i].entryKind === "agent" && rows[i].entryAddress === address) return rows[i]
+    return null
+  }
+  function rowText(widget, address, name) {
+    var row = rowOf(widget, address)
+    return row ? textOf(row, name) : null
+  }
+  function allTextItems(item, out) {
+    if (!item) return out
+    if (item.textFormat !== undefined && item.font !== undefined) out.push(item)
+    var kids = Array.from(item.children || [])
+    for (var i = 0; i < kids.length; i++) allTextItems(kids[i], out)
+    return out
+  }
+  function xIn(item, ancestor) {
+    return item.mapToItem(ancestor, 0, 0).x
+  }
+  function machineRow(widget, name) {
+    var content = contentOf(widget)
+    if (!content) return null
+    var rows = namedIn(content, "entry")
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i].entryKind === "machine" && rows[i].entryMachine === name) return rows[i]
+    return null
+  }
+  function namedTexts(widget, name) {
+    var content = contentOf(widget)
+    return content ? namedIn(content, name).map(item => item.text) : []
+  }
+  function orderedEntries(widget) {
+    var content = contentOf(widget)
+    if (!content) return []
+    var rows = namedIn(content, "entry")
+    rows.sort((a, b) => a.y - b.y)
+    return rows
+  }
+  function orderedAgentRows(widget) {
+    return orderedEntries(widget).filter(row => row.entryKind === "agent")
+  }
+  function orderedTexts(widget, rowName, labelName) {
+    return orderedAgentRows(widget).map(row => textOf(row, labelName))
+  }
+  function ago(seconds) { return new Date(Date.now() - seconds * 1000).toISOString() }
+
+  function panelAgent(id, overrides) {
+    return Object.assign({
+      id: id, address: "recado://local/" + id, name: "agent-" + id,
+      depth: 0, state: "idle", waiting: false, dir: "~/w/" + id,
+      harness: "claude", model: "claude-opus-5-6", since: ago(125)
+    }, overrides || {})
+  }
+
+  function panelFixtureA(options) {
+    options = options || {}
+    var a1 = panelAgent("a1", {
+      depth: 0, state: "busy", waiting: false,
+      dir: options.changed ? "~/personal/omarchy-recado-changed" : "~/personal/omarchy-recado",
+      harness: "claude", model: options.changed ? "claude-sonnet-4-5" : "claude-opus-5-6", since: ago(3 * 3600)
+    })
+    var a2 = panelAgent("a2", {
+      depth: 1, state: "idle", waiting: true,
+      dir: "~/personal/omarchy-recado/omarchy/plugins/vieitesss.recado/very/long/directory/path",
+      harness: "pi", model: "anthropic/claude-sonnet-4-5", since: ago(12 * 60)
+    })
+    var a3 = panelAgent("a3", {
+      depth: 2, state: "asking", waiting: true, dir: "~/personal/recado",
+      harness: "codex", model: "gpt-5", since: ago(45)
+    })
+    var a4 = { id: "a4", address: "recado://local/a4", name: "agent-a4", depth: 1, state: "idle", waiting: false }
+    var a5 = panelAgent("a5", {
+      depth: 0, state: "compacting", waiting: false, dir: "~/w/sub",
+      harness: "opencode", model: "claude-haiku-4-5", since: ago(2 * 86400),
+      subagent: true, machine: "box"
+    })
+    var r1 = panelAgent("r1", {
+      address: "recado://rpi/r1", depth: 0, state: "busy", waiting: false,
+      dir: "/srv/recado", harness: "claude", model: "claude-opus-5-6", since: ago(3 * 3600)
+    })
+    var localAgents = [a1, a2, a3, a4, a5]
+    if (options.reordered) localAgents = [a3, a2, a1, a5, a4]
+    return JSON.stringify({
+      v: 1, waiting: 2, asking: 1,
+      machines: [
+        { name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: localAgents },
+        { name: "rpi", status: "ok", agents: [r1] }
+      ]
+    })
+  }
+
+  readonly property string unreachableAsOf: "2026-12-28T16:58:00Z"
+  function panelFixtureB() {
+    var a1 = panelAgent("a1", { depth: 0, state: "busy", waiting: false, dir: "~/personal/recado", since: ago(120) })
+    var a2 = panelAgent("a2", { depth: 0, state: "idle", waiting: false, dir: "~/personal/omarchy", harness: "pi", model: "claude-sonnet-4-5", since: ago(300) })
+    var g1 = panelAgent("g1", { address: "recado://rpi/g1", depth: 0, state: "busy", waiting: false, dir: "/srv/work", harness: "pi", model: "claude-haiku-4-5", since: ago(600) })
+    var g2 = { id: "g2", address: "recado://rpi/g2", name: "agent-g2", depth: 0, state: "gone", dir: "/srv/old", harness: "claude", model: "claude-opus-5-6" }
+    var g3 = { id: "g3", address: "recado://rpi/g3", name: "agent-g3", depth: 0, state: "unknown", dir: "/srv/never" }
+    var u1 = { id: "u1", address: "recado://box/u1", name: "agent-u1", depth: 0, state: "unknown", dir: "/home/x/new" }
+    return JSON.stringify({
+      v: 1, waiting: 0, asking: 0,
+      machines: [
+        { name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: [a1, a2] },
+        { name: "rpi", status: "unreachable", error: "no answer in 10s", as_of: root.unreachableAsOf, agents: [g1, g2, g3] },
+        { name: "box", status: "connecting", agents: [u1] },
+        { name: "nas", status: "unreachable", error: "ssh failed", agents: [] },
+        { name: "spare", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: [] }
+      ]
+    })
+  }
+
+  function panelFixtureC(changed) {
+    var agents = []
+    var waiting = 0, asking = 0
+    for (var i = 0; i < 18; i++) {
+      var state = i % 5 === 2 ? "asking" : (i % 3 === 0 ? "busy" : "idle")
+      var waits = state === "asking" || (state === "idle" && i % 4 === 0)
+      if (waits) waiting++
+      if (state === "asking") asking++
+      agents.push(panelAgent("m" + i, {
+        depth: i % 3 === 1 ? 1 : 0, state: state, waiting: waits,
+        dir: changed && i === 5 ? "~/work/changed-five" : "~/work/" + i,
+        harness: i % 2 ? "pi" : "claude", model: i % 2 ? "claude-sonnet-4-5" : "claude-opus-5-6",
+        since: ago(60 * (i + 1))
+      }))
+    }
+    return JSON.stringify({
+      v: 1, waiting: waiting, asking: asking,
+      machines: [{ name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: agents }]
+    })
+  }
 
   Process {
     id: probe
@@ -193,6 +385,362 @@ ShellRoot {
   function writeFile(file, text) { write(file, text) }
 
   Component.onCompleted: {
+    if (root.scenario === "panel") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null)
+      step(() => buttonOf(root.widget).pressed(Qt.RightButton), () => true, () =>
+        check("a right click leaves the panel closed", root.widget.opened, false))
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton),
+        () => root.widget.opened && contentOf(root.widget) !== null && namedIn(contentOf(root.widget), "entry").length === 8, () => {
+        var c = contentOf(root.widget)
+        check("a left click opens the panel", root.widget.opened, true)
+        check("there is no selection until a key or the mouse makes one", c.cursor, "")
+        check("the first line says how many agents wait on you", textOf(c, "summary"), "2 waiting on you")
+        check("texts use the shell theme and font",
+          [Qt.colorEqual(firstNamed(c, "summary").color, Commons.Color.popups.text),
+            firstNamed(c, "summary").font.family === Commons.Style.font.family], [true, true])
+        var texts = allTextItems(c, [])
+        check("every text in the panel is plain text",
+          [texts.length > 0, texts.every(item => item.textFormat === Text.PlainText)], [true, true])
+        check("one group per Machine in the stream's order, local named for this machine",
+          orderedEntries(root.widget).filter(row => row.entryKind === "machine").map(row => textOf(row, "machineHeading")),
+          ["This machine", "rpi"])
+        check("rows keep the stream's order",
+          orderedAgentRows(root.widget).map(row => row.entryAddress),
+          ["recado://local/a1", "recado://local/a2", "recado://local/a3", "recado://local/a4", "recado://local/a5", "recado://rpi/r1"])
+        check("state is translated, waiting reads as waiting, asking as asking, and unknown as it is",
+          orderedTexts(root.widget, "agent", "stateLabel"), ["busy", "waiting", "asking", "idle", "compacting", "busy"])
+        var states = orderedAgentRows(root.widget).map(row => firstNamed(row, "stateLabel"))
+        check("a waiting agent stands out in the warning colour and bold",
+          [Qt.colorEqual(states[1].color, Commons.Color.warning), states[1].font.bold], [true, true])
+        check("an asking agent uses the urgent colour and reads as asking",
+          [Qt.colorEqual(states[2].color, Commons.Color.urgent), states[2].font.bold, states[2].text], [true, true, "asking"])
+        check("ordinary states keep the normal colour",
+          [Qt.colorEqual(states[0].color, Commons.Color.popups.text), states[0].font.bold,
+            Qt.colorEqual(states[3].color, Commons.Color.popups.text), states[3].font.bold], [true, false, true, false])
+        check("a missing value shows as -",
+          [rowText(root.widget, "recado://local/a4", "dirLabel"),
+            rowText(root.widget, "recado://local/a4", "harnessLabel"),
+            rowText(root.widget, "recado://local/a4", "modelLabel"),
+            rowText(root.widget, "recado://local/a4", "ageLabel")], ["-", "-", "-", "-"])
+        check("a model loses its provider path and claude- prefix",
+          orderedTexts(root.widget, "agent", "modelLabel"), ["opus-5-6", "sonnet-4-5", "gpt-5", "-", "haiku-4-5", "opus-5-6"])
+        check("harness is shown beside the model, quieter than the row",
+          [orderedTexts(root.widget, "agent", "harnessLabel"),
+            firstNamed(rowOf(root.widget, "recado://local/a1"), "harnessLabel").opacity < 1,
+            firstNamed(rowOf(root.widget, "recado://local/a1"), "modelLabel").opacity < 1],
+          [["claude", "pi", "codex", "-", "opencode", "claude"], true, true])
+        check("time in state reads as s, m, h, d",
+          orderedTexts(root.widget, "agent", "ageLabel"), ["3h", "12m", "45s", "-", "2d", "3h"])
+        check("machine shows as @name and subagent as a word after the row",
+          rowText(root.widget, "recado://local/a5", "tagLabel"), "@box Subagent")
+        var longDir = firstNamed(rowOf(root.widget, "recado://local/a2"), "dirLabel")
+        check("a long directory loses its start, not its end",
+          [longDir.elide === Text.ElideLeft, longDir.wrapMode === Text.NoWrap, longDir.truncated], [true, true, true])
+        var labels = []
+        orderedAgentRows(root.widget).forEach(row => {
+          labels = labels.concat(["stateLabel", "dirLabel", "harnessLabel", "modelLabel", "ageLabel", "tagLabel"]
+            .map(name => firstNamed(row, name)).filter(item => item && item.visible))
+        })
+        check("no row wraps", labels.map(item => item.wrapMode === Text.NoWrap).indexOf(false), -1)
+      })
+      step(() => {}, () => root.inputLines().includes("remote 10"), () =>
+        check("opening the panel asks the stream to read remotes every 10 s", root.inputLines().includes("remote 10"), true))
+
+      // Selection: arrows/j-k move it, Home/End jump, the mouse selects, Enter does nothing yet.
+      step(() => contentOf(root.widget).moveRequested(0, 1), () => true, () =>
+        check("down from no selection selects the first agent", contentOf(root.widget).cursor, "recado://local/a1"))
+      step(() => contentOf(root.widget).moveRequested(0, 1), () => true, () =>
+        check("down selects the next agent", contentOf(root.widget).cursor, "recado://local/a2"))
+      step(() => contentOf(root.widget).moveRequested(0, 1), () => true, () =>
+        check("down again selects the third agent", contentOf(root.widget).cursor, "recado://local/a3"))
+      step(() => contentOf(root.widget).moveRequested(0, -1), () => true, () =>
+        check("up selects the previous agent", contentOf(root.widget).cursor, "recado://local/a2"))
+      step(() => contentOf(root.widget).moveRequested(0, -5), () => true, () =>
+        check("up stops at the first agent", contentOf(root.widget).cursor, "recado://local/a1"))
+      step(() => {
+        var event = { key: Qt.Key_End, accepted: false }
+        contentOf(root.widget).handleKey(event)
+        root.savedCount = event.accepted ? 1 : 0
+      }, () => true, () => {
+        check("End selects the last agent", contentOf(root.widget).cursor, "recado://rpi/r1")
+        check("End is handled", root.savedCount, 1)
+      })
+      step(() => {
+        var event = { key: Qt.Key_Home, accepted: false }
+        contentOf(root.widget).handleKey(event)
+        root.savedCount = event.accepted ? 1 : 0
+      }, () => true, () => {
+        check("Home selects the first agent", [contentOf(root.widget).cursor, root.savedCount], ["recado://local/a1", 1])
+      })
+      step(() => {
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a3"), "agentMouse")
+        mouse.clicked({ button: Qt.LeftButton })
+      }, () => true, () =>
+        check("a click on a row selects it", contentOf(root.widget).cursor, "recado://local/a3"))
+      step(() => {
+        root.savedText = contentOf(root.widget).cursor
+        root.savedCount = root.starts().length
+        contentOf(root.widget).activateRequested(0)
+      }, () => true, () => {
+        check("Enter does nothing yet", [contentOf(root.widget).cursor, root.starts().length], [root.savedText, root.savedCount])
+      })
+
+      // Time in state counts up while the panel is open.
+      step(() => { root.savedText = rowText(root.widget, "recado://local/a3", "ageLabel") },
+        () => rowText(root.widget, "recado://local/a3", "ageLabel") !== root.savedText, () => {
+        check("time in state counts up while the panel is open",
+          parseInt(rowText(root.widget, "recado://local/a3", "ageLabel")) > parseInt(root.savedText), true)
+      }, 3000)
+
+      // A new snapshot keeps the selection by address and the existing rows.
+      step(() => {
+        root.savedItem = rowOf(root.widget, "recado://local/a1")
+        root.savedY = contentOf(root.widget).listView.contentY
+        writeFile(snapshotFile, panelFixtureA({ changed: true }))
+      }, () => rowText(root.widget, "recado://local/a1", "dirLabel") === "~/personal/omarchy-recado-changed", () => {
+        check("a snapshot changes only what differs, keeping the row",
+          rowOf(root.widget, "recado://local/a1") === root.savedItem, true)
+        check("a new snapshot keeps the selection on the same address",
+          contentOf(root.widget).cursor, "recado://local/a3")
+        check("a snapshot update does not jump the scroll", contentOf(root.widget).listView.contentY, root.savedY)
+      })
+      step(() => writeFile(snapshotFile, panelFixtureA({ changed: true, reordered: true })), () => {
+        var rows = orderedAgentRows(root.widget)
+        return rows.length > 0 && rows[0].entryAddress === "recado://local/a3"
+      }, () => {
+        check("a reordered snapshot keeps the selection by address", contentOf(root.widget).cursor, "recado://local/a3")
+        check("a snapshot keeps the stream's new order",
+          orderedAgentRows(root.widget).map(row => row.entryAddress).slice(0, 2),
+          ["recado://local/a3", "recado://local/a2"])
+      })
+
+      // Left click closes, no timer runs while closed, and Esc also closes.
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton), () => !root.widget.opened, () => {
+        check("a second left click closes the panel", root.widget.opened, false)
+        check("closing clears the selection", contentOf(root.widget).cursor, "")
+        check("the age timer stops while closed", contentOf(root.widget).ageTimer.running, false)
+      })
+      step(() => {}, () => root.inputLines().includes("remote 60"), () =>
+        check("closing the panel asks the stream to read remotes every 60 s", root.inputLines().includes("remote 60"), true))
+      step(() => {
+        root.savedNow = contentOf(root.widget).nowMs
+        root.waitUntil = Date.now() + 1100
+      }, () => Date.now() >= root.waitUntil, () =>
+        check("no timer runs while the panel is closed", contentOf(root.widget).nowMs, root.savedNow), 3000)
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton), () => root.widget.opened, () =>
+        check("the panel opens again without a selection", contentOf(root.widget).cursor, ""))
+      step(() => {
+        root.savedCount = root.inputLines().filter(line => line === "remote 60").length
+        contentOf(root.widget).closeRequested()
+      }, () => !root.widget.opened, () =>
+        check("Esc closes the panel", root.widget.opened, false))
+      step(() => {}, () => root.inputLines().filter(line => line === "remote 60").length === root.savedCount + 1, () =>
+        check("closing with Esc asks for 60 s remote reads",
+          root.inputLines().filter(line => line === "remote 60").length, root.savedCount + 1))
+
+      // Two widgets sharing one service keep 60 s remote reads until both close.
+      step(() => {
+        root.extraWidget = makeWidgetOn(root.service)
+        root.savedCount = root.inputLines().filter(line => line === "remote 60").length
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, () => root.widget.opened, () =>
+        check("the first widget's panel opens", root.widget.opened, true))
+      step(() => buttonOf(root.extraWidget).pressed(Qt.LeftButton), () => root.extraWidget.opened, () =>
+        check("the second widget's panel opens", root.extraWidget.opened, true))
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton), () => !root.widget.opened, () =>
+        check("closing one panel leaves the other open", root.extraWidget.opened, true))
+      step(() => { root.waitUntil = Date.now() + 180 }, () => Date.now() >= root.waitUntil, () =>
+        check("60 s remote reads wait until every panel is closed",
+          root.inputLines().filter(line => line === "remote 60").length, root.savedCount), 3000)
+      step(() => buttonOf(root.extraWidget).pressed(Qt.LeftButton), () => !root.extraWidget.opened, () =>
+        check("closing the last panel closes its panel", root.extraWidget.opened, false))
+      step(() => {}, () => root.inputLines().filter(line => line === "remote 60").length === root.savedCount + 1, () =>
+        check("60 s remote reads start once all panels are closed",
+          root.inputLines().filter(line => line === "remote 60").length, root.savedCount + 1))
+      step(() => {
+        root.extraWidget = makeWidgetOn(root.service, testBar)
+        root.extraWidget.open()
+      }, () => root.extraWidget !== null && root.extraWidget.opened
+        && contentOf(root.extraWidget) !== null, () => {
+        check("the shell can open the panel with a key", root.extraWidget.opened, true)
+        contentOf(root.extraWidget).tabRequested(1)
+        contentOf(root.extraWidget).tabRequested(-1)
+        check("Tab asks the bar to move between panels",
+          [testBar.calls.length, testBar.calls[0][0] === root.extraWidget,
+            testBar.calls[0][1], testBar.calls[1][1]], [2, true, 1, -1])
+        root.extraWidget.closeForPopoutSwitch()
+        check("switching away closes the panel and marks the switch",
+          [root.extraWidget.opened, root.extraWidget.popoutSwitchClosing], [false, true])
+      })
+      step(() => {}, () => !root.extraWidget.popoutSwitchClosing, () =>
+        check("the switch mark clears after closing", root.extraWidget.popoutSwitchClosing, false))
+      step(() => root.stopCurrent(), () => true)
+
+      // Nobody waiting, unreachable and connecting Machines, gone and unknown agents.
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureB())
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () =>
+        buttonOf(root.widget).pressed(Qt.LeftButton))
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && namedIn(contentOf(root.widget), "entry").length === 13, () => {
+        var c = contentOf(root.widget)
+        var asOfTime = new Date(root.unreachableAsOf).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm")
+        check("nobody waiting is said on the first line", textOf(c, "summary"), "nothing waiting on you")
+        check("unreachable Machines are headed with since when and why, and connecting says connecting",
+          orderedEntries(root.widget).filter(row => row.entryKind === "machine").map(row => textOf(row, "machineHeading")),
+          ["This machine",
+            "rpi · unreachable since " + asOfTime + ": no answer in 10s",
+            "box · connecting",
+            "nas · unreachable: ssh failed",
+            "spare"])
+        check("a group with no agents says so",
+          orderedEntries(root.widget).filter(row => row.entryKind === "empty").map(row => textOf(row, "emptyGroup")),
+          ["no agents", "no agents"])
+        check("gone and unknown agents are translated",
+          orderedTexts(root.widget, "agent", "stateLabel"), ["busy", "idle", "busy", "gone", "unknown", "unknown"])
+        check("gone and unknown agents are dimmed",
+          [rowOf(root.widget, "recado://rpi/g2").opacity, rowOf(root.widget, "recado://rpi/g3").opacity,
+            rowOf(root.widget, "recado://box/u1").opacity].map(value => value < 1), [true, true, true])
+        check("an unreachable Machine's group is dimmed",
+          [machineRow(root.widget, "rpi").opacity, rowOf(root.widget, "recado://rpi/g1").opacity,
+            machineRow(root.widget, "box").opacity].map(value => value < 1),
+          [true, true, false])
+        check("gone and unknown agents show no time in state",
+          [rowText(root.widget, "recado://rpi/g2", "ageLabel"), rowText(root.widget, "recado://rpi/g3", "ageLabel"),
+            rowText(root.widget, "recado://box/u1", "ageLabel")], ["-", "-", "-"])
+      })
+      step(() => root.stopCurrent(), () => true)
+
+      // A failing stream gives its reason instead of a tree.
+      step(() => {
+        writeFile(modeFile, "snapshot-exit")
+        writeFile(snapshotFile, panelFixtureA())
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () =>
+        buttonOf(root.widget).pressed(Qt.LeftButton))
+      step(() => {}, () => root.service !== null && root.service.condition === "error" && contentOf(root.widget) !== null, () => {
+        var c = contentOf(root.widget)
+        check("a failing stream gives its reason instead of a tree",
+          [textOf(c, "message"), namedIn(c, "entry").length], ["recado stopped", 0])
+        check("the summary is hidden when the stream fails", c.summaryLabel.visible, false)
+      }, 5000)
+      step(() => root.stopCurrent(), () => true)
+
+      // More rows than fit: the list scrolls and keeps the selection in view.
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureC(false))
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () =>
+        buttonOf(root.widget).pressed(Qt.LeftButton))
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && contentOf(root.widget).listView.contentHeight > contentOf(root.widget).listView.height, () => {
+        var c = contentOf(root.widget)
+        check("more rows than fit make the list scroll",
+          [c.entries.count, c.listView.contentHeight > c.listView.height], [19, true])
+        check("a newly opened list starts at the top", c.listView.contentY, 0)
+      })
+      step(() => contentOf(root.widget).handleKey({ key: Qt.Key_End, accepted: false }),
+        () => contentOf(root.widget).cursor === "recado://local/m17" && rowOf(root.widget, "recado://local/m17") !== null, () => {
+        var c = contentOf(root.widget)
+        var last = rowOf(root.widget, "recado://local/m17")
+        check("End selects the last agent and scrolls it into view",
+          [c.cursor, c.listView.contentY > 0,
+            last.y >= c.listView.contentY - 1 && last.y + last.height <= c.listView.contentY + c.listView.height + 1],
+          ["recado://local/m17", true, true])
+      })
+      step(() => contentOf(root.widget).moveRequested(0, -1),
+        () => contentOf(root.widget).cursor === "recado://local/m16" && rowOf(root.widget, "recado://local/m16") !== null, () => {
+        var c = contentOf(root.widget)
+        var row = rowOf(root.widget, "recado://local/m16")
+        check("moving the selection keeps the new row in view",
+          row.y >= c.listView.contentY - 1 && row.y + row.height <= c.listView.contentY + c.listView.height + 1, true)
+      })
+      step(() => contentOf(root.widget).handleKey({ key: Qt.Key_Home, accepted: false }),
+        () => contentOf(root.widget).cursor === "recado://local/m0" && contentOf(root.widget).listView.contentY <= 1, () =>
+        check("Home selects the first agent and returns to the top",
+          [contentOf(root.widget).cursor, contentOf(root.widget).listView.contentY <= 1], ["recado://local/m0", true]))
+      step(() => {
+        var c = contentOf(root.widget)
+        c.cursor = ""
+        c.listView.contentY = 100
+        root.savedY = c.listView.contentY
+        root.savedItem = rowOf(root.widget, "recado://local/m5")
+        writeFile(snapshotFile, panelFixtureC(true))
+      }, () => rowText(root.widget, "recado://local/m5", "dirLabel") === "~/work/changed-five", () => {
+        check("a snapshot while scrolled changes only what differs",
+          rowOf(root.widget, "recado://local/m5") === root.savedItem, true)
+        check("a snapshot while scrolled does not jump the scroll",
+          contentOf(root.widget).listView.contentY, root.savedY)
+      })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "spanish") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null)
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton),
+        () => root.widget.opened && contentOf(root.widget) !== null
+          && namedIn(contentOf(root.widget), "entry").length === 8, () => {
+        var c = contentOf(root.widget)
+        check("the summary and Machine headings speak Spanish",
+          [textOf(c, "summary"),
+            orderedEntries(root.widget).filter(row => row.entryKind === "machine").map(row => textOf(row, "machineHeading"))],
+          ["2 esperando por ti", ["Este equipo", "rpi"]])
+        check("agent states and the subagent tag speak Spanish",
+          [orderedTexts(root.widget, "agent", "stateLabel"),
+            rowText(root.widget, "recado://local/a5", "tagLabel")],
+          [["ocupado", "esperando", "preguntando", "inactivo", "compacting", "ocupado"],
+            "@box Subagente"])
+      })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "mirror") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null)
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton),
+        () => root.widget.opened && contentOf(root.widget) !== null
+          && namedIn(contentOf(root.widget), "entry").length === 8, () => {
+        var c = contentOf(root.widget)
+        check("RTL locales mirror the panel and its children",
+          [c.mirrored, c.LayoutMirroring.enabled, c.LayoutMirroring.childrenInherit], [true, true, true])
+        var a1 = rowOf(root.widget, "recado://local/a1")
+        var a2 = rowOf(root.widget, "recado://local/a2")
+        var state1 = firstNamed(a1, "stateLabel")
+        var state2 = firstNamed(a2, "stateLabel")
+        check("RTL mirrors the columns and the indentation",
+          [xIn(state1, c) > xIn(firstNamed(a1, "dirLabel"), c),
+            xIn(firstNamed(a1, "dirLabel"), c) > xIn(firstNamed(a1, "ageLabel"), c),
+            xIn(state2, c) + state2.width < xIn(state1, c) + state1.width], [true, true, true])
+        check("RTL aligns text to the other side and elides the other end",
+          [firstNamed(c, "summary").horizontalAlignment, firstNamed(a1, "ageLabel").horizontalAlignment,
+            firstNamed(a1, "dirLabel").elide], [Text.AlignRight, Text.AlignLeft, Text.ElideRight])
+      })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "missing") {
       step(() => {
         startService()

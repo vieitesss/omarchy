@@ -47,6 +47,9 @@ Scope {
 
   property bool active: false
   property bool heardSnapshot: false
+  // The widgets whose panel is open. The stream reads remote Machines every
+  // 10 s while one is open, and goes back to 60 s only once all are closed.
+  property var openPanels: []
 
   readonly property string launcher:
     'if p=$(command -v recado); then :; ' +
@@ -75,6 +78,28 @@ Scope {
     if (seconds !== 10 && seconds !== 60) return
     remoteSeconds = seconds
     if (stream.running && stream.stdinEnabled) stream.write("remote " + seconds + "\n")
+  }
+
+  function panelIndex(owner) {
+    for (var i = 0; i < openPanels.length; i++) if (openPanels[i] === owner) return i
+    return -1
+  }
+
+  function panelOpened(owner) {
+    if (panelIndex(owner) !== -1) return
+    var next = openPanels.slice()
+    next.push(owner)
+    openPanels = next
+    setRemote(10)
+  }
+
+  function panelClosed(owner) {
+    var index = panelIndex(owner)
+    if (index === -1) return
+    var next = openPanels.slice()
+    next.splice(index, 1)
+    openPanels = next
+    if (next.length === 0) setRemote(60)
   }
 
   function boundedText(value, name) {

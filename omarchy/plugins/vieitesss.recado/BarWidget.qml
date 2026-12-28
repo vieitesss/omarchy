@@ -12,6 +12,37 @@ BarWidget {
 
   // The plugin's Service.qml, shared by the widgets on every monitor.
   property var service: null
+  // open(), close() and opened are what the shell looks for to open the panel
+  // with a key, and the other two to move between panels with Tab.
+  property bool opened: false
+  property bool popoutSwitchClosing: false
+
+  function open() { opened = true }
+  function close() { opened = false }
+  function closeForPopoutSwitch() {
+    popoutSwitchClosing = true
+    close()
+    Qt.callLater(() => { popoutSwitchClosing = false })
+  }
+  function switchPanel(direction) {
+    if (bar && typeof bar.switchPanelFrom === "function") return bar.switchPanelFrom(root, direction)
+    return false
+  }
+
+  onOpenedChanged: {
+    if (!service) return
+    if (opened) {
+      if (typeof service.panelOpened === "function") service.panelOpened(root)
+    } else if (typeof service.panelClosed === "function") {
+      service.panelClosed(root)
+    }
+  }
+  onServiceChanged: {
+    if (opened && service && typeof service.panelOpened === "function") service.panelOpened(root)
+  }
+  Component.onDestruction: {
+    if (opened && service && typeof service.panelClosed === "function") service.panelClosed(root)
+  }
 
   readonly property string condition: service ? service.condition : "connecting"
   // md-robot, from the Material Design set.
@@ -49,6 +80,9 @@ BarWidget {
     fixedWidth: vertical ? -1 : Math.max(Style.bar.iconSlot, Math.ceil(content.width + 2 * scaledHorizontalMargin))
     fixedHeight: vertical ? Math.max(Style.bar.iconSlot, Math.ceil(content.height + 2 * scaledVerticalPadding)) : -1
     tooltipText: root.tooltip
+    onPressed: function(mouseButton) {
+      if (mouseButton === Qt.LeftButton) root.opened = !root.opened
+    }
 
     Grid {
       id: content
@@ -98,5 +132,17 @@ BarWidget {
       fontSize: button.fontSize
       color: button.ink
     }
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panel.loadedContent ? (panel.loadedContent.focusScope || panel.loadedContent) : null
+    contentWidth: panel.fittedContentWidth(Style.space(540))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+    content: PanelContent { widget: root }
   }
 }

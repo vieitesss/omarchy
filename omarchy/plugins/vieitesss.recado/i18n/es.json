@@ -6,5 +6,22 @@
   "reason.old": "recado es demasiado antiguo para el flujo",
   "reason.invalid": "recado imprimió una línea que no se pudo leer",
   "reason.ended": "recado se detuvo",
-  "reason.silent": "recado dejó de responder"
+  "reason.silent": "recado dejó de responder",
+  "summary.none": "nada esperando por ti",
+  "summary.waiting": {
+    "one": "%1 esperando por ti",
+    "other": "%1 esperando por ti"
+  },
+  "machine.local": "Este equipo",
+  "machine.connecting": "%1 · conectando",
+  "machine.unreachable": "%1 · sin conexión: %2",
+  "machine.unreachableSince": "%1 · sin conexión desde %2: %3",
+  "machine.noAgents": "sin agentes",
+  "state.busy": "ocupado",
+  "state.asking": "preguntando",
+  "state.idle": "inactivo",
+  "state.gone": "finalizado",
+  "state.unknown": "desconocido",
+  "state.waiting": "esperando",
+  "subagent": "Subagente"
 }
