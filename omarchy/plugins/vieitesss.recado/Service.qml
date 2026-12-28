@@ -191,21 +191,43 @@ Scope {
     copyTarget = ""
   }
 
+  function stopCopyProcess() {
+    if (copyProcess.running) copyProcess.signal(9)
+  }
+
+  function startCopyProcess(token) {
+    if (!copyPending || token !== copyToken) return
+    copyStarted = false
+    copyProcess.token = token
+    var target = copyTarget
+    copyProcess.command = [copyCommand, "--", target]
+    copyProcess.running = true
+  }
+
+  function copyStopped() {
+    if (copyProcess.running) return
+    if (copyPending && copyProcess.token !== copyToken) {
+      startCopyProcess(copyToken)
+      return
+    }
+    if (copyPending && !copyStarted && copyProcess.token === copyToken) {
+      var token = copyProcess.token
+      Qt.callLater(function() { copyEnded(token, false) })
+    }
+  }
+
   function copyText(text, owner) {
     var target = String(text === undefined || text === null ? "" : text)
     if (target === "") return
     if (owner === undefined) clearJumpFailure()
     else clearJumpFailure(owner)
     copyToken++
-    var token = copyToken
     copyOwner = owner === undefined ? null : owner
     copyTarget = target
     copyPending = true
     copyStarted = false
-    copyProcess.token = token
-    if (copyProcess.running) copyProcess.running = false
-    copyProcess.command = [copyCommand, "--", target]
-    copyProcess.running = true
+    if (copyProcess.running) stopCopyProcess()
+    else startCopyProcess(copyToken)
   }
 
   function copyEnded(token, ok) {
@@ -654,11 +676,7 @@ Scope {
       Qt.callLater(function() { root.copyEnded(token, exitCode === 0) })
     }
     onRunningChanged: {
-      if (!running && root.copyPending && !root.copyStarted
-          && copyProcess.token === root.copyToken) {
-        var token = copyProcess.token
-        Qt.callLater(function() { root.copyEnded(token, false) })
-      }
+      if (!running) Qt.callLater(function() { root.copyStopped() })
     }
   }
 
