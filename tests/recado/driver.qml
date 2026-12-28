@@ -50,6 +50,8 @@ ShellRoot {
   FileView { id: copiedFile; path: root.fakeDir + "/copied"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: copyModeFile; path: root.fakeDir + "/copy-mode"; blockAllReads: true; printErrors: false }
   FileView { id: copyCallsFile; path: root.fakeDir + "/copy-calls"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: copyPidsFile; path: root.fakeDir + "/copy-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: copyChildrenFile; path: root.fakeDir + "/copy-children"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -98,6 +100,8 @@ ShellRoot {
   function copyCalls() { return lines(read(copyCallsFile)).length }
   function copied() { return read(copiedFile) }
   function copyArgs() { return lines(read(copyArgsFile)) }
+  function copyPids() { return lines(read(copyPidsFile)) }
+  function copyChildren() { return lines(read(copyChildrenFile)) }
   function fakeWindowList() { return root.fakeWindows }
   function fakeRaiseWindow(win) {
     root.raised = root.raised.concat([{ wmClass: win.wmClass, address: win.address }])
@@ -1347,6 +1351,98 @@ ShellRoot {
           ["copied", "recado://local/a2"])
       }, 4000)
       step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "copytimeout") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        check("a copy may run for 5 s before it is stopped", root.service.copyTimeLimit, 5000)
+        root.service.copyTimeLimit = 300
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.copyCalls()
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
+        var c = contentOf(root.widget)
+        root.savedPid = Number(root.copyPids()[root.copyPids().length - 1])
+        check("a hung copy is stopped and says it failed",
+          [c.jumpFailureLabel.visible, c.jumpFailureText, root.service.copyPending],
+          [true, "could not copy the address", false])
+      }, 2000)
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("a copy that hangs is stopped", probe.alive, false))
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "copyclose") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => root.copyPids().length > 0 && root.service.copyPending, () => {
+        root.savedPid = Number(root.copyPids()[0])
+        contentOf(root.widget).closeRequested()
+      }, 4000)
+      step(() => {}, () => !root.widget.opened && !root.service.copyPending, () => {
+        check("closing the panel clears a pending copy",
+          [root.service.copyPending, root.service.noticeKindFor(root.widget)], [false, ""])
+      })
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("closing the panel stops a hung copy", probe.alive, false))
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "copydetach") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("detach")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.copyChildren().length === 1, () => {
+        root.savedChildPid = Number(root.copyChildren()[0])
+        check("a finished copy leaves its clipboard child behind",
+          [root.copied(), root.copyPids().length], ["recado://local/a1", 1])
+      }, 4000)
+      step(() => probe.check(root.savedChildPid, 300), () => probe.done, () =>
+        check("a finished copy's child keeps running", probe.alive, true))
+      step(() => { root.stopCurrent(); root.waitUntil = Date.now() + 200 }, () => Date.now() >= root.waitUntil, () => {})
+      step(() => probe.check(root.savedChildPid, 300), () => probe.done, () =>
+        check("destroying the plugin never stops a finished copy's child", probe.alive, true))
       return
     }
 

@@ -124,6 +124,7 @@ cat > "$work_root/fake-wl-copy" <<'FAKE'
 #!/bin/bash
 fake=${FAKE_DIR:?}
 printf 'call\n' >> "$fake/copy-calls"
+printf '%s\n' "$$" >> "$fake/copy-pids"
 {
     printf '%s\n' "$#"
     for arg in "$@"; do printf '%s\n' "$arg"; done
@@ -133,9 +134,18 @@ if [ -s "$fake/copy-mode" ]; then mode=$(<"$fake/copy-mode"); fi
 if [ "$mode" = "fail" ]; then
     exit 1
 fi
+if [ "$mode" = "hang" ]; then
+    exec sleep 30
+fi
 if [ "$mode" = "race" ] && [ ! -e "$fake/copy-race" ]; then
     : > "$fake/copy-race"
     sleep 0.3
+fi
+if [ "$mode" = "detach" ]; then
+    sleep 5 </dev/null >/dev/null 2>&1 &
+    printf '%s\n' "$!" >> "$fake/copy-children"
+    printf '%s' "${!#}" > "$fake/copied"
+    exit 0
 fi
 printf '%s' "${!#}" > "$fake/copied"
 exit 0
@@ -187,6 +197,9 @@ run_case jumpmulti "$work_root/home-main" "$work_root/bin" "$work_root/fake-jump
 run_case panelfailure "$work_root/home-main" "$work_root/bin" "$work_root/fake-panelfailure"
 run_case copy "$work_root/home-main" "$work_root/bin" "$work_root/fake-copycase"
 run_case copyrace "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyrace"
+run_case copytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-copytimeout"
+run_case copyclose "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyclose"
+run_case copydetach "$work_root/home-main" "$work_root/bin" "$work_root/fake-copydetach"
 run_case copyisolate "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyisolate"
 printf '%s\n' '{"clients":[{"address":"0xbeef","class":"brex","focusHistoryID":0},{"address":"0xcafe","class":"brex","focusHistoryID":2}],"monitors":[],"workspaces":[],"activewindow":{}}' > "$hypr_responses"
 python3 "$repo_root/tests/recado/fake-hyprland.py" "$work_root/run/hypr/probe" "$hypr_responses" \
