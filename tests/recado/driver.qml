@@ -695,6 +695,43 @@ ShellRoot {
         check("a snapshot with a selected row while scrolled does not jump the scroll",
           [c.cursor, c.listView.contentY], [root.savedText, root.savedY])
       })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [
+          { name: "dup", status: "ok", agents: [] },
+          { name: "dup", status: "unreachable", error: "err", agents: [] }
+        ]
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines.length === 2, () => {
+        check("two Machines with one name both show", contentOf(root.widget).entries.count, 4)
+      })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "dup", status: "ok", agents: [] }]
+      })), () => root.service.snapshot.machines.length === 1, () => {
+        var c = contentOf(root.widget)
+        var keys = []
+        for (var i = 0; i < c.entries.count; i++) keys.push(c.entries.get(i).key)
+        check("removing one duplicate Machine leaves exactly the snapshot's rows",
+          [c.entries.count, keys], [2, ["m:dup", "e:dup"]])
+      })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "1", address: "recado://local/same", depth: 0, state: "idle" },
+          { id: "2", address: "recado://local/same", depth: 0, state: "busy" }
+        ] }]
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines[0].agents.length === 2, () => {
+        check("two agents with one address both show", contentOf(root.widget).entries.count, 3)
+      })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "1", address: "recado://local/same", depth: 0, state: "idle" }
+        ] }]
+      })), () => root.service.snapshot.machines[0].agents.length === 1, () => {
+        check("removing one duplicate agent leaves exactly the snapshot's rows",
+          contentOf(root.widget).entries.count, 2)
+      })
       step(() => root.stopCurrent(), () => true)
       return
     }
