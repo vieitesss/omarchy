@@ -124,9 +124,9 @@ Scope {
     var agent = {
       id: boundedText(raw.id, "agent id"),
       address: boundedText(raw.address, "agent address"),
-      depth: nonNegative(raw.depth, "agent depth"),
-      state: boundedText(raw.state, "agent state")
+      depth: nonNegative(raw.depth, "agent depth")
     }
+    if (raw.state !== undefined) agent.state = boundedText(raw.state, "agent state")
     if (raw.name !== undefined) agent.name = boundedText(raw.name, "agent name")
     if (raw.dir !== undefined) agent.dir = boundedText(raw.dir, "agent dir")
     if (raw.waiting !== undefined) agent.waiting = boolean(raw.waiting, "agent waiting")
