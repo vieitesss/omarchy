@@ -264,10 +264,10 @@ PanelKeyCatcher {
       }
       for (var a = 0; a < agents.length; a++) {
         var agent = agents[a] || {}
-        var address = clean(agent.address)
-        var agentKey = address !== "" ? address : (clean(agent.id) || String(a))
+        // An agent with no address is selected by its id, never by "".
+        var address = clean(agent.address) || clean(agent.id) || String(a)
         out.push(Object.assign({
-          key: "a:" + agentKey,
+          key: "a:" + address,
           kind: "agent",
           entryHeight: root.rowHeight,
           address: address,
