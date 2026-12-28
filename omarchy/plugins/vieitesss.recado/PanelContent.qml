@@ -317,7 +317,6 @@ PanelKeyCatcher {
         if (row.kind === "agent" && row.address === root.cursor) { found = true; break }
       }
       if (!found) root.cursor = ""
-      else revealCursor()
     }
   }
 
