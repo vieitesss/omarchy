@@ -74,6 +74,11 @@ Scope {
   // failed. jumpFailureDetail carries recado's reason for "recado".
   property string jumpFailureKind: ""
   property string jumpFailureDetail: ""
+  property var jumpFailureOwner: null
+  // Notices shown by one panel: failed jumps and copy results. Each belongs to
+  // the panel that asked, until that panel's next key, click or close.
+  property var notices: []
+  property int noticeRevision: 0
   property int jumpToken: 0
   property int windowToken: 0
   property string windowBaseline: ""
@@ -136,9 +141,56 @@ Scope {
     if (next.length === 0) setRemote(60)
   }
 
-  function clearJumpFailure() {
-    jumpFailureKind = ""
-    jumpFailureDetail = ""
+  function noticeEntry(owner) {
+    var key = owner === undefined ? null : owner
+    var _ = noticeRevision
+    for (var i = 0; i < notices.length; i++)
+      if (notices[i].owner === key) return notices[i]
+    return null
+  }
+
+  function noticeKindFor(owner) {
+    var entry = noticeEntry(owner)
+    return entry ? entry.kind : ""
+  }
+
+  function noticeDetailFor(owner) {
+    var entry = noticeEntry(owner)
+    return entry ? entry.detail : ""
+  }
+
+  function setNotice(owner, kind, detail) {
+    var key = owner === undefined ? null : owner
+    var next = []
+    for (var i = 0; i < notices.length; i++)
+      if (notices[i].owner !== key) next.push(notices[i])
+    if (kind !== "") next.push({ owner: key, kind: kind, detail: detail || "" })
+    notices = next
+    noticeRevision++
+  }
+
+  function showNotice(owner, kind, detail) {
+    setNotice(owner, kind, detail)
+  }
+
+  function clearJumpFailure(owner) {
+    var all = owner === undefined
+    var key = owner === undefined ? null : owner
+    var next = []
+    var changed = false
+    for (var i = 0; i < notices.length; i++) {
+      if (all || notices[i].owner === key) changed = true
+      else next.push(notices[i])
+    }
+    if (changed) {
+      notices = next
+      noticeRevision++
+    }
+    if (all || jumpFailureOwner === key) {
+      jumpFailureKind = ""
+      jumpFailureDetail = ""
+      jumpFailureOwner = null
+    }
   }
 
   function failJump(kind, detail) {
@@ -146,8 +198,11 @@ Scope {
     jumpRefreshPoll.stop()
     jumpRefreshTimer.stop()
     windowToken++
+    var owner = jumpOwner
     jumping = false
     jumpOwner = null
+    setNotice(owner, kind, detail || "")
+    jumpFailureOwner = owner
     jumpFailureKind = kind
     jumpFailureDetail = detail || ""
   }
@@ -188,7 +243,8 @@ Scope {
     if (jumping) return
     var target = String(address || "")
     if (target === "") return
-    clearJumpFailure()
+    if (owner === undefined) clearJumpFailure()
+    else clearJumpFailure(owner)
     jumpToken++
     jumpTimedOut = false
     jumpOutText = ""
@@ -207,7 +263,10 @@ Scope {
 
   function cancelJump(owner) {
     if (owner !== undefined && owner !== null && jumping
-        && jumpOwner !== null && jumpOwner !== owner) return
+        && jumpOwner !== null && jumpOwner !== owner) {
+      clearJumpFailure(owner)
+      return
+    }
     pendingJump = ""
     pendingTimer.stop()
     jumpToken++
@@ -219,7 +278,8 @@ Scope {
     if (jumpProcess.running) stopJumpProcess()
     jumping = false
     jumpOwner = null
-    clearJumpFailure()
+    if (owner === undefined) clearJumpFailure()
+    else clearJumpFailure(owner)
   }
 
   function timeoutJump() {
@@ -293,8 +353,7 @@ Scope {
     var owner = jumpOwner
     jumping = false
     jumpOwner = null
-    jumpFailureKind = ""
-    jumpFailureDetail = ""
+    clearJumpFailure(owner)
     jumpSucceeded(owner)
   }
 

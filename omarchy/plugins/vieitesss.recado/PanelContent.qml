@@ -85,7 +85,8 @@ PanelKeyCatcher {
   }
 
   function clearJumpFailure() {
-    if (root.service && typeof root.service.clearJumpFailure === "function") root.service.clearJumpFailure()
+    if (root.service && typeof root.service.clearJumpFailure === "function")
+      root.service.clearJumpFailure(root.widget)
   }
 
   function cancelJump() {
@@ -93,14 +94,31 @@ PanelKeyCatcher {
     else root.clearJumpFailure()
   }
 
+  function noticeKindValue() {
+    if (!root.service) return ""
+    if (typeof root.service.noticeKindFor === "function")
+      return String(root.service.noticeKindFor(root.widget) || "")
+    return String(root.service.jumpFailureKind || "")
+  }
+
+  function noticeDetailValue() {
+    if (!root.service) return ""
+    if (typeof root.service.noticeDetailFor === "function")
+      return String(root.service.noticeDetailFor(root.widget) || "")
+    return String(root.service.jumpFailureDetail || "")
+  }
+
+  readonly property string noticeKindText: noticeKindValue()
+  readonly property string noticeDetailText: noticeDetailValue()
+
   function jumpFailureMessage() {
     if (!root.service) return ""
-    switch (root.service.jumpFailureKind || "") {
+    switch (root.noticeKindText) {
       case "missing": return strings.t("reason.missing")
       case "timeout": return strings.t("jump.timeout")
       case "no-window": return strings.t("jump.noWindow")
       case "failed": return strings.t("jump.failed")
-      case "recado": return clean(root.service.jumpFailureDetail)
+      case "recado": return clean(root.noticeDetailText)
       default: return ""
     }
   }
