@@ -793,6 +793,22 @@ ShellRoot {
             "box%3 · unreachable since " + asOfTime + ": err %1 %2 %3",
             "box%1 · connecting"])
       })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "nostate", address: "recado://local/nostate", depth: 0, dir: "~/x" }
+        ] }]
+      })), () => root.service.error === "invalid"
+        || (root.service.condition === "ok" && root.service.snapshot !== null
+          && root.service.snapshot.machines.length > 0
+          && root.service.snapshot.machines[0].agents.length > 0
+          && root.service.snapshot.machines[0].agents[0].id === "nostate"
+          && rowOf(root.widget, "recado://local/nostate") !== null), () => {
+        check("an agent with no state is accepted and counts as live",
+          [root.service.condition, root.service.error, root.service.live], ["ok", "", 1])
+        var row = rowOf(root.widget, "recado://local/nostate")
+        check("an agent with no state shows -", row ? textOf(row, "stateLabel") : null, "-")
+      })
       step(() => root.stopCurrent(), () => true)
       return
     }
