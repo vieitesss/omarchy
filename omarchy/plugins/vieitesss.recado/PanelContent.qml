@@ -142,9 +142,9 @@ PanelKeyCatcher {
     root.service.showNotice(root.widget, kind, detail || "")
   }
 
-  function copyText(target) {
+  function copyText(target, upstream) {
     if (!root.service || typeof root.service.copyText !== "function") return
-    root.service.copyText(target, root.widget)
+    root.service.copyText(target, root.widget, upstream === true)
   }
 
   function copyAddress(address) {
@@ -166,7 +166,7 @@ PanelKeyCatcher {
     var row = root.entryForAddress(address === undefined ? root.cursor : address)
     if (!row) return
     if (row.agentUpstream) {
-      root.copyText(row.agentUpstream)
+      root.copyText(row.agentUpstream, true)
       return
     }
     if (!root.agentIsLocal(row)) root.showNotice("upstream-remote", "")

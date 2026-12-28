@@ -32,6 +32,7 @@ ShellRoot {
   property double savedNow: 0
   property double waitUntil: 0
   property int savedCount: 0
+  property int savedNotify: 0
   property var fakeWindows: []
   property var raised: []
 
@@ -52,6 +53,10 @@ ShellRoot {
   FileView { id: copyCallsFile; path: root.fakeDir + "/copy-calls"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: copyPidsFile; path: root.fakeDir + "/copy-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: copyChildrenFile; path: root.fakeDir + "/copy-children"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: notifyArgsFile; path: root.fakeDir + "/notify-args"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: notifyCallsFile; path: root.fakeDir + "/notify-calls"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: notifyPidsFile; path: root.fakeDir + "/notify-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: notifyModeFile; path: root.fakeDir + "/notify-mode"; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -102,6 +107,16 @@ ShellRoot {
   function copyArgs() { return lines(read(copyArgsFile)) }
   function copyPids() { return lines(read(copyPidsFile)) }
   function copyChildren() { return lines(read(copyChildrenFile)) }
+  function notifyCalls() { return lines(read(notifyCallsFile)).length }
+  function notifyPids() { return lines(read(notifyPidsFile)) }
+  function notifyArgs() { return lines(read(notifyArgsFile)) }
+  function notifyHas(name) { return notifyArgs().indexOf(name) >= 0 }
+  function notifyOption(name) {
+    var all = notifyArgs()
+    var at = all.indexOf(name)
+    return at >= 0 && at + 1 < all.length ? all[at + 1] : ""
+  }
+  function setNotifyMode(mode) { writeFile(notifyModeFile, mode) }
   function fakeWindowList() { return root.fakeWindows }
   function fakeRaiseWindow(win) {
     root.raised = root.raised.concat([{ wmClass: win.wmClass, address: win.address }])
@@ -143,7 +158,10 @@ ShellRoot {
       Qt.exit(1)
       return
     }
-    var opts = Object.assign({ copyCommand: Quickshell.env("FAKE_COPY") || "wl-copy" }, options || {})
+    var opts = Object.assign({
+      copyCommand: Quickshell.env("FAKE_COPY") || "wl-copy",
+      notificationCommand: Quickshell.env("FAKE_NOTIFY") || "/usr/share/omarchy/bin/omarchy-notification-send"
+    }, options || {})
     service = component.createObject(root, opts)
     if (!service) {
       console.log("not ok - service creates")
@@ -1141,6 +1159,7 @@ ShellRoot {
         writeFile(snapshotFile, copyFixture())
         setFocusMode("ok")
         setCopyMode("ok")
+        setNotifyMode("ok")
         startService({
           retryMin: 60000,
           windowList: root.fakeWindowList,
@@ -1166,8 +1185,10 @@ ShellRoot {
       step(() => {
         contentOf(root.widget).setCursor("recado://local/a1")
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         var c = contentOf(root.widget)
         check("y copies the selected address exactly, with no newline", root.copied(), "recado://local/a1")
         check("y passes the address as one argument of the copy command",
@@ -1187,6 +1208,13 @@ ShellRoot {
         check("a copied line is not the urgent error colour",
           Qt.colorEqual(c.jumpFailureLabel.color, Commons.Color.popups.text), true)
         check("copying runs no jump", [root.focusCount(), root.raised], [0, []])
+        check("y sends one notification after the copy succeeds", root.notifyCalls(), root.savedNotify + 1)
+        check("the notification names the copied address", root.notifyArgs().slice(-2),
+          ["Address copied", "recado://local/a1"])
+        check("the notification uses the robot glyph, lasts two seconds and stays out of history",
+          [root.notifyOption("-g"), root.notifyOption("-t"), root.notifyHas("--transient")],
+          ["󰚩", "2000", true])
+        check("the first notification does not replace an earlier one", root.notifyHas("-r"), false)
       }, 4000)
       step(() => contentOf(root.widget).moveRequested(0, 1),
         () => contentOf(root.widget).cursor === "recado://local/a2", () => {
@@ -1196,62 +1224,82 @@ ShellRoot {
       })
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("y copies a local agent with no upstream", root.copied(), "recado://local/a2")
+        check("a second copy replaces the first notification",
+          [root.notifyHas("-p"), root.notifyOption("-r"), root.notifyArgs().slice(-2)],
+          [true, "41", ["Address copied", "recado://local/a2"]])
         contentOf(root.widget).setCursor("recado://local/a3")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a3", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a3"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("y copies a gone agent", root.copied(), "recado://local/a3")
         contentOf(root.widget).setCursor("recado://local/a4")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a4", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a4"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("y copies an unknown agent", root.copied(), "recado://local/a4")
         contentOf(root.widget).setCursor("recado://rpi/r1")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://rpi/r1", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://rpi/r1"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("y copies an agent on another Machine as its address from here",
           root.copied(), "recado://rpi/r1")
         contentOf(root.widget).setCursor("recado://local/a1")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/manager", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/manager"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("Shift + Y copies the upstream address of a local agent",
           [root.copied(), root.copyCalls()], ["recado+upstream://inst/manager", root.savedCount + 1])
+        check("Shift + Y sends the upstream notification",
+          root.notifyArgs().slice(-2), ["Upstream address copied", "recado+upstream://inst/manager"])
         contentOf(root.widget).setCursor("recado://local/a3")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", Qt.ShiftModifier)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/gone", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/gone"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("Shift + Y copies a gone local agent's upstream", root.copied(), "recado+upstream://inst/gone")
         contentOf(root.widget).setCursor("recado://local/a2")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
       }, () => contentOf(root.widget).jumpFailureText === "recado gave no upstream address for this agent", () => {
         var c = contentOf(root.widget)
         check("Shift + Y on a local agent without upstream copies nothing and says why",
-          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
-          [root.savedCount, true, "recado gave no upstream address for this agent"])
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText, root.notifyCalls()],
+          [root.savedCount, true, "recado gave no upstream address for this agent", root.savedNotify])
         contentOf(root.widget).setCursor("recado://rpi/r1")
       }, 4000)
       step(() => {
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
-      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://rpi/ignored", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://rpi/ignored"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         var c = contentOf(root.widget)
         check("Shift + Y copies the upstream of an agent on another Machine",
           [root.copied(), root.copyCalls(), c.jumpFailureLabel.visible],
@@ -1261,6 +1309,7 @@ ShellRoot {
       step(() => {
         setCopyMode("fail")
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
       }, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
         var c = contentOf(root.widget)
@@ -1269,18 +1318,49 @@ ShellRoot {
           [true, true, "could not copy the address"])
         check("a failed copy does not say Copied",
           c.jumpFailureText.indexOf("Copied"), -1)
+        check("a failed copy sends no notification", root.notifyCalls(), root.savedNotify)
         setCopyMode("ok")
       }, 4000)
       step(() => {
         root.service.copyCommand = root.fakeDir + "/no-such-copy"
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).textKey("y", 0)
       }, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
         check("a missing copy command says why and stays open",
-          [root.widget.opened, contentOf(root.widget).jumpFailureText],
-          [true, "could not copy the address"])
+          [root.widget.opened, contentOf(root.widget).jumpFailureText, root.notifyCalls()],
+          [true, "could not copy the address", root.savedNotify])
         root.service.copyCommand = Quickshell.env("FAKE_COPY") || "wl-copy"
       }, 4000)
+      step(() => {
+        setNotifyMode("fail")
+        root.savedNotify = root.notifyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
+        root.waitUntil = Date.now() + 150
+      }, 4000)
+      step(() => {}, () => Date.now() >= root.waitUntil, () => {
+        var c = contentOf(root.widget)
+        check("a notification that fails leaves the copied line and panel alone",
+          [root.widget.opened, c.jumpFailureLabel.visible, c.jumpFailureText,
+            root.service.noticeKindFor(root.widget), root.service.noticeDetailFor(root.widget)],
+          [true, true, "Copied recado://local/a1", "copied", "recado://local/a1"])
+        setNotifyMode("ok")
+      })
+      step(() => {
+        root.service.notificationCommand = root.fakeDir + "/no-such-notify"
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1", () => {
+        root.waitUntil = Date.now() + 150
+      }, 4000)
+      step(() => {}, () => Date.now() >= root.waitUntil, () => {
+        var c = contentOf(root.widget)
+        check("a missing notification command leaves the copied line and panel alone",
+          [root.widget.opened, c.jumpFailureLabel.visible, c.jumpFailureText],
+          [true, true, "Copied recado://local/a1"])
+        root.service.notificationCommand = Quickshell.env("FAKE_NOTIFY") || "/usr/share/omarchy/bin/omarchy-notification-send"
+      })
       step(() => {
         var injected = "recado://local/x;echo${IFS}pwned>" + root.fakeDir + "/pwned"
         root.savedText = injected
@@ -1296,24 +1376,53 @@ ShellRoot {
         root.savedText = rows[0].entryAddress
         contentOf(root.widget).setCursor(root.savedText)
       })
-      step(() => contentOf(root.widget).textKey("y", 0),
-        () => contentOf(root.widget).jumpFailureText === "Copied " + root.savedText, () => {
+      step(() => {
+        root.savedNotify = root.notifyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied " + root.savedText
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("a copied address keeps spaces and shell characters exact",
-          [root.copied(), root.copyArgs().slice(-1)[0], read(pwnedFile)],
-          [root.savedText, root.savedText, ""])
+          [root.copied(), root.copyArgs().slice(-1)[0], read(pwnedFile),
+            root.notifyArgs().slice(-2)],
+          [root.savedText, root.savedText, "", ["Address copied", root.savedText]])
+        writeFile(snapshotFile, copyFixture())
+      }, 4000)
+      step(() => {
+        root.savedText = "-recado://local/dash"
+        writeFile(snapshotFile, JSON.stringify({
+          v: 1, waiting: 0, asking: 0,
+          machines: [{ name: "local", status: "ok", agents: [
+            { id: "dash", address: root.savedText, depth: 0, state: "idle", dir: "~/dash" }
+          ] }]
+        }))
+      }, () => orderedAgentRows(root.widget).length === 1, () => {
+        var rows = orderedAgentRows(root.widget)
+        contentOf(root.widget).setCursor(rows[0].entryAddress)
+        root.savedNotify = root.notifyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied " + root.savedText
+        && root.notifyCalls() === root.savedNotify + 1, () => {
+        check("a dash-leading address is copied and notified as text",
+          [root.copyArgs().slice(0, 3), root.copyArgs().slice(-1)[0], root.notifyArgs().slice(-2)],
+          [["2", "--", root.savedText], root.savedText, ["Address copied", root.savedText]])
         writeFile(snapshotFile, copyFixture())
       }, 4000)
       step(() => {}, () => contentOf(root.widget).entries.count === 8, () => {
         var c = contentOf(root.widget)
         c.setCursor("recado://local/a1")
+        root.savedNotify = root.notifyCalls()
         var mouse = firstNamed(rowOf(root.widget, "recado://local/a2"), "agentMouse")
         mouse.clicked({ button: Qt.RightButton })
       })
-      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2", () => {
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         var c = contentOf(root.widget)
         check("a right click selects the row and copies its address without jumping",
           [c.cursor, root.copied(), root.focusCount(), root.raised, root.widget.opened],
           ["recado://local/a2", "recado://local/a2", 0, [], true])
+        check("a right click sends the address notification",
+          root.notifyArgs().slice(-2), ["Address copied", "recado://local/a2"])
         c.closeRequested()
       }, 4000)
       step(() => {}, () => !root.widget.opened, () => {
@@ -1353,6 +1462,7 @@ ShellRoot {
         && orderedAgentRows(root.widget).length === 6, () => {
         var c = contentOf(root.widget)
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         c.setCursor("recado://local/a1")
         c.textKey("y", 0)
       })
@@ -1361,7 +1471,8 @@ ShellRoot {
         contentOf(root.widget).textKey("y", 0)
         root.waitUntil = Date.now() + 600
       }, 4000)
-      step(() => {}, () => Date.now() >= root.waitUntil && root.copyCalls() === root.savedCount + 2, () => {
+      step(() => {}, () => Date.now() >= root.waitUntil && root.copyCalls() === root.savedCount + 2
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         var c = contentOf(root.widget)
         check("two copies in quick succession keep the second one",
           [root.copyCalls(), root.service.copyPending, c.jumpFailureText, c.jumpFailureLabel.visible],
@@ -1370,6 +1481,9 @@ ShellRoot {
         check("the first copy's result never replaces the second",
           [root.service.noticeKindFor(root.widget), root.service.noticeDetailFor(root.widget)],
           ["copied", "recado://local/a2"])
+        check("a replaced copy sends no notification of its own",
+          [root.notifyCalls() - root.savedNotify, root.notifyArgs().slice(-2)],
+          [1, ["Address copied", "recado://local/a2"]])
       }, 4000)
       step(() => root.stopCurrent(), () => true)
       return
@@ -1392,6 +1506,7 @@ ShellRoot {
         var c = contentOf(root.widget)
         c.setCursor("recado://local/a1")
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         c.textKey("y", 0)
       })
       step(() => {}, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
@@ -1400,10 +1515,83 @@ ShellRoot {
         check("a hung copy is stopped and says it failed",
           [c.jumpFailureLabel.visible, c.jumpFailureText, root.service.copyPending],
           [true, "could not copy the address", false])
+        check("a hung copy sends no notification", root.notifyCalls(), root.savedNotify)
       }, 2000)
       step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
         check("a copy that hangs is stopped", probe.alive, false))
       step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "notifytimeout") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("ok")
+        setNotifyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        check("a notification may run for 5 s before it is stopped", root.service.notifyTimeLimit, 5000)
+        root.service.notifyTimeLimit = 300
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedNotify = root.notifyCalls()
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyCalls() === root.savedNotify + 1 && root.notifyPids().length > 0, () => {
+        root.savedPid = Number(root.notifyPids()[0])
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a2")
+        setNotifyMode("ok")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2"
+        && root.notifyCalls() === root.savedNotify + 2, () => {
+        var c = contentOf(root.widget)
+        check("the latest copy gets its notification after a hung one is stopped",
+          [root.notifyCalls(), root.notifyArgs().slice(-2)],
+          [root.savedNotify + 2, ["Address copied", "recado://local/a2"]])
+        check("a hung notification leaves copying and the panel alone",
+          [c.jumpFailureLabel.visible, c.jumpFailureText, root.widget.opened,
+            root.service.copyPending, root.copied()],
+          [true, "Copied recado://local/a2", true, false, "recado://local/a2"])
+      }, 4000)
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("a notification that hangs is stopped", probe.alive, false))
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "notifydestroy") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("ok")
+        setNotifyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyPids().length === 1, () => {
+        root.savedPid = Number(root.notifyPids()[0])
+        root.stopCurrent()
+      }, 4000)
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("destroying the plugin stops a running notification", probe.alive, false))
       return
     }
 
@@ -1425,11 +1613,13 @@ ShellRoot {
       })
       step(() => {}, () => root.copyPids().length > 0 && root.service.copyPending, () => {
         root.savedPid = Number(root.copyPids()[0])
+        root.savedNotify = root.notifyCalls()
         contentOf(root.widget).closeRequested()
       }, 4000)
       step(() => {}, () => !root.widget.opened && !root.service.copyPending, () => {
         check("closing the panel clears a pending copy",
           [root.service.copyPending, root.service.noticeKindFor(root.widget)], [false, ""])
+        check("closing the panel cancels the notification", root.notifyCalls(), root.savedNotify)
       })
       step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
         check("closing the panel stops a hung copy", probe.alive, false))
@@ -1481,12 +1671,16 @@ ShellRoot {
         && orderedAgentRows(root.widget).length === 6, () => {
         var c = contentOf(root.widget)
         root.savedCount = root.copyCalls()
+        root.savedNotify = root.notifyCalls()
         c.setCursor("recado://local/m")
         c.textKey("Y", Qt.ShiftModifier)
       })
-      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/m", () => {
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/m"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         check("Shift + Y copies an upstream whenever the agent has one",
           [root.copied(), root.copyCalls()], ["recado+upstream://inst/m", root.savedCount + 1])
+        check("Shift + Y notifies the upstream address as its body",
+          root.notifyArgs().slice(-2), ["Upstream address copied", "recado+upstream://inst/m"])
         var c = contentOf(root.widget)
         c.setCursor("recado://rpi/s1")
         c.textKey("Y", Qt.ShiftModifier)
@@ -1515,9 +1709,12 @@ ShellRoot {
         c.setCursor("recado://local/s2")
         c.textKey("Y", Qt.ShiftModifier)
       }, 4000)
-      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/s2", () => {
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/s2"
+        && root.notifyCalls() === root.savedNotify + 2, () => {
         check("Shift + Y copies an upstream even when shown under another Machine",
           [root.copied(), root.copyCalls()], ["recado+upstream://inst/s2", root.savedCount + 2])
+        check("that upstream copy sends the upstream notification",
+          root.notifyArgs().slice(-2), ["Upstream address copied", "recado+upstream://inst/s2"])
         var c = contentOf(root.widget)
         c.setCursor("recado://local/s3")
         c.textKey("Y", Qt.ShiftModifier)
@@ -1525,8 +1722,8 @@ ShellRoot {
       step(() => {}, () => contentOf(root.widget).jumpFailureText === "recado gave no upstream address for this agent", () => {
         var c = contentOf(root.widget)
         check("an agent of this machine with no upstream gets the no-upstream text",
-          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
-          [root.savedCount + 2, true, "recado gave no upstream address for this agent"])
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText, root.notifyCalls()],
+          [root.savedCount + 2, true, "recado gave no upstream address for this agent", root.savedNotify + 2])
       }, 4000)
       step(() => root.stopCurrent(), () => true)
       return
@@ -2141,11 +2338,15 @@ ShellRoot {
           [["ocupado", "esperando", "preguntando", "inactivo", "compacting", "ocupado"],
             "@box Subagente"])
         c.setCursor("recado://local/a1")
+        root.savedNotify = root.notifyCalls()
         c.textKey("y", 0)
       })
-      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copiado recado://local/a1", () => {
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copiado recado://local/a1"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
         var c = contentOf(root.widget)
         check("the copied line speaks Spanish", c.jumpFailureText, "Copiado recado://local/a1")
+        check("the copied notification speaks Spanish", root.notifyArgs().slice(-2),
+          ["Dirección copiada", "recado://local/a1"])
         c.setCursor("recado://local/a2")
         c.textKey("Y", Qt.ShiftModifier)
       }, 4000)
@@ -2160,6 +2361,18 @@ ShellRoot {
         check("the upstream Machine reason speaks Spanish",
           contentOf(root.widget).jumpFailureText,
           "las direcciones upstream son solo para los agentes de este equipo")
+        writeFile(snapshotFile, copyFixture())
+      }, 4000)
+      step(() => {}, () => rowOf(root.widget, "recado://rpi/r2") !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedNotify = root.notifyCalls()
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copiado recado+upstream://inst/manager"
+        && root.notifyCalls() === root.savedNotify + 1, () => {
+        check("the upstream notification speaks Spanish", root.notifyArgs().slice(-2),
+          ["Dirección upstream copiada", "recado+upstream://inst/manager"])
       }, 4000)
       step(() => root.stopCurrent(), () => true)
       return

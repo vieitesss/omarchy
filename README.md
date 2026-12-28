@@ -169,18 +169,14 @@ or `j` `k` move the selection, `Home` and `End` go to the first and last agent,
 `Enter` or a click on a row jumps to it, `Tab` goes to the next panel and `Esc`
 closes. A jump runs `recado focus ADDRESS`, raises the Rex (`brex`) window
 through Hyprland and closes the panel; if it fails, the panel stays open with
-recado's reason. When the window list already holds exactly one Rex window, the
-jump raises it without waiting for a refreshed list.
+recado's reason.
 
-`y` copies the selected agent's address and `Shift + y` copies its upstream
-address; right-clicking a row selects it and copies its address. The panel
-stays open and shows one plain line, `Copied ADDRESS`, or why it copied
-nothing. `Shift + y` copies the agent's upstream whenever recado gives it one;
-otherwise it copies nothing and says why: another Machine's agent has none to
-copy from here, while an agent of this machine has none. Copying runs `wl-copy`
-with the address as its own argument, never in a shell string. The copied or
-failed line stays in the panel that made it until the next key, click or close,
-and closing another panel leaves it alone.
+`y` copies the selected agent's address, `Shift + y` copies its upstream
+address, and right-clicking a row selects it and copies its address. `Shift + y`
+works only for this machine's agents that recado gives an upstream address,
+and otherwise the panel says why. The panel stays open with one plain line,
+`Copied ADDRESS` or the reason, until the next key, click or close. A desktop
+notification confirms each copied address.
 
 Before the first snapshot the icon shows alone, with `Connecting` in its
 tooltip. The `?` is only for a stream that fails: when recado is missing, too

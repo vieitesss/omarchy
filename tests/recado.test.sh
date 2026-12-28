@@ -100,6 +100,7 @@ case "$mode" in
         printf '%s\n' "$(<"$fake/oversize")" ;;
 esac
 last=""
+partial=""
 while :; do
     if [ -s "$fake/snapshot" ]; then
         cur=$(<"$fake/snapshot")
@@ -109,7 +110,10 @@ while :; do
         fi
     fi
     if IFS= read -r -t 0.02 line; then
-        printf '%s\n' "$line" >> "$fake/input"
+        printf '%s%s\n' "$partial" "$line" >> "$fake/input"
+        partial=""
+    elif [ -n "$line" ]; then
+        partial+="$line"
     else
         sleep 0.02
     fi
@@ -151,6 +155,45 @@ printf '%s' "${!#}" > "$fake/copied"
 exit 0
 FAKE
 chmod +x "$work_root/fake-wl-copy"
+
+# Stands in for omarchy-notification-send, recording every argument. It never
+# sends a real notification.
+cat > "$work_root/fake-notify" <<'FAKE'
+#!/bin/bash
+fake=${FAKE_DIR:?}
+printf 'call\n' >> "$fake/notify-calls"
+printf '%s\n' "$$" >> "$fake/notify-pids"
+{
+    printf '%s\n' "$#"
+    for arg in "$@"; do printf '%s\n' "$arg"; done
+} > "$fake/notify-args"
+mode=ok
+if [ -s "$fake/notify-mode" ]; then mode=$(<"$fake/notify-mode"); fi
+if [ "$mode" = "fail" ]; then
+    exit 1
+fi
+if [ "$mode" = "hang" ]; then
+    trap '' TERM
+    exec sleep 30
+fi
+print_id=0
+replace=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+        -p|--print-id) print_id=1 ;;
+        -r|--replace-id) i=$((i + 1)); replace=${args[i]} ;;
+        --replace-id=*) replace=${args[i]#*=} ;;
+    esac
+done
+if [ -n "$replace" ]; then
+    printf '%s\n' "$replace"
+elif (( print_id )); then
+    printf '41\n'
+fi
+exit 0
+FAKE
+chmod +x "$work_root/fake-notify"
 mkdir -p "$work_root/home-local/.local/bin"
 cp -- "$work_root/recado" "$work_root/home-local/.local/bin/recado"
 
@@ -167,6 +210,7 @@ run_driver() {
     if [ -n "$hypr_sig" ]; then env_args+=("HYPRLAND_INSTANCE_SIGNATURE=$hypr_sig"); fi
     env_args+=(HOME="$home" XDG_RUNTIME_DIR="$work_root/run"
         PATH="$path" FAKE_DIR="$fake" FAKE_COPY="$work_root/fake-wl-copy"
+        FAKE_NOTIFY="$work_root/fake-notify"
         PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado"
         FAKE_HYPR_FILE="$hypr_responses"
         OMARCHY_LANGUAGE_FILE="$language_file" RECADO_SCENARIO="$scenario"
@@ -198,6 +242,8 @@ run_case panelfailure "$work_root/home-main" "$work_root/bin" "$work_root/fake-p
 run_case copy "$work_root/home-main" "$work_root/bin" "$work_root/fake-copycase"
 run_case copyrace "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyrace"
 run_case copytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-copytimeout"
+run_case notifytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-notifytimeout"
+run_case notifydestroy "$work_root/home-main" "$work_root/bin" "$work_root/fake-notifydestroy"
 run_case copyclose "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyclose"
 run_case copydetach "$work_root/home-main" "$work_root/bin" "$work_root/fake-copydetach"
 run_case copyupstream "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyupstream"

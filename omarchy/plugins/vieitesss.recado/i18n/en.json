@@ -14,6 +14,8 @@
   "copy.upstreamRemote": "upstream addresses are only for this machine's agents",
   "copy.upstreamNone": "recado gave no upstream address for this agent",
   "copy.failed": "could not copy the address",
+  "notify.copied": "Address copied",
+  "notify.upstreamCopied": "Upstream address copied",
   "summary.none": "nothing waiting on you",
   "summary.waiting": {
     "one": "%1 waiting on you",

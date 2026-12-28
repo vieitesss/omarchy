@@ -58,6 +58,9 @@
       ],
       "right": [
         {
+          "id": "vieitesss.recado"
+        },
+        {
           "desktopExecutable": "/home/vieitesss/.local/bin/codexbar-linux",
           "id": "steipete.codexbar"
         },
