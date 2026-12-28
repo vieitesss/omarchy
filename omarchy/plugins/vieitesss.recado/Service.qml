@@ -147,8 +147,18 @@ Scope {
     jumpTimer.interval = Math.max(1, jumpTimeLimit)
     jumpTimer.restart()
     jumpProcess.token = jumpToken
-    jumpProcess.command = ["/bin/sh", "-c", focusLauncher, "recado-focus", target]
+    jumpProcess.command = ["/usr/bin/setsid", "/bin/sh", "-c", focusLauncher, "recado-focus", target]
     jumpProcess.running = true
+  }
+
+  function stopJumpProcess() {
+    var pid = Number(jumpProcess.processId || 0)
+    if (pid > 0) {
+      Quickshell.execDetached(["/bin/sh", "-c",
+        'kill -KILL -"$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null || true',
+        "kill-jump", String(pid)])
+    }
+    if (jumpProcess.running) jumpProcess.signal(9)
   }
 
   function startPendingJump() {
@@ -191,7 +201,7 @@ Scope {
     jumpToken++
     jumpTimer.stop()
     jumpTimedOut = false
-    if (jumpProcess.running) jumpProcess.signal(9)
+    if (jumpProcess.running) stopJumpProcess()
     jumping = false
     clearJumpFailure()
   }
@@ -200,7 +210,7 @@ Scope {
     if (!jumping) return
     jumpTimedOut = true
     jumpTimer.stop()
-    if (jumpProcess.running) jumpProcess.signal(9)
+    if (jumpProcess.running) stopJumpProcess()
     else {
       jumpToken++
       jumpTimedOut = false
