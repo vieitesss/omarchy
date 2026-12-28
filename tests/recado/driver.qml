@@ -1442,7 +1442,7 @@ ShellRoot {
       step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
         check("a left click on a row still jumps and closes the panel",
           [root.focusLines()[root.savedCount], root.raised, root.widget.opened],
-          ["run|focus|recado://local/a1", [{ wmClass: "brex", address: "0xbeef" }], false])
+          ["run|focus|--|recado://local/a1", [{ wmClass: "brex", address: "0xbeef" }], false])
       }, 4000)
       step(() => root.stopCurrent(), () => true)
       return
@@ -1950,7 +1950,7 @@ ShellRoot {
       }, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping
         && !root.widget.opened, () => {
         check("a jump asked for right after a cancelled one runs once the old process ends",
-          root.focusLines()[root.savedCount], "run|focus|recado://local/a2")
+          root.focusLines()[root.savedCount], "run|focus|--|recado://local/a2")
         check("the queued jump raises the window and closes the panel it came from",
           [root.raised, root.widget.opened, root.service.jumpFailureKind],
           [[{ wmClass: "brex", address: "0xbeef" }], false, ""])
@@ -1988,6 +1988,29 @@ ShellRoot {
       })
       step(() => { root.waitUntil = Date.now() + 300 }, () => Date.now() >= root.waitUntil, () =>
         check("a cancelled queued jump never starts", root.focusCount(), root.savedCount + 1), 2000)
+      // A queued jump first looks after 20 ms whether the old process has ended,
+      // so a limit of 5 ms is up while it still waits.
+      step(() => {
+        setFocusMode("slow")
+        root.savedCount = root.focusCount()
+        root.service.jump("recado://local/a1")
+      }, () => root.focusCount() === root.savedCount + 1, () => {
+        setFocusMode("ok")
+        root.service.cancelJump()
+        root.service.jumpTimeLimit = 5
+        root.service.jump("recado://local/a2")
+        // Only the wait has the short limit: were it not bounded, the jump would work.
+        root.service.jumpTimeLimit = 5000
+      }, 4000)
+      step(() => { root.waitUntil = Date.now() + 300 }, () => Date.now() >= root.waitUntil, () =>
+        check("a queued jump waits only up to the time limit, and then never starts",
+          [root.service.jumping, root.service.jumpFailureKind, root.focusCount()],
+          [false, "timeout", root.savedCount + 1]), 2000)
+      step(() => {
+        root.service.jump("recado://local/a3")
+      }, () => root.focusCount() === root.savedCount + 2 && !root.service.jumping, () =>
+        check("the next jump works after a queued one timed out",
+          [root.focusLines()[root.savedCount + 1], root.service.jumpFailureKind], ["run|focus|--|recado://local/a3", ""]), 4000)
       step(() => root.stopCurrent(), () => true)
       return
     }
@@ -2037,7 +2060,7 @@ ShellRoot {
       })
       step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
         check("a click on a row runs recado focus with the address as one argument",
-          root.focusLines()[root.savedCount], "run|focus|recado://local/a3")
+          root.focusLines()[root.savedCount], "run|focus|--|recado://local/a3")
         check("a working jump raises the brex window wherever it is",
           root.raised, [{ wmClass: "brex", address: "0xbeef" }])
         check("a working jump closes the panel", root.widget.opened, false)
@@ -2054,7 +2077,7 @@ ShellRoot {
         contentOf(root.widget).activateRequested(0)
       }, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
         check("Enter on the selected row runs recado focus",
-          root.focusLines()[root.savedCount], "run|focus|recado://local/a1")
+          root.focusLines()[root.savedCount], "run|focus|--|recado://local/a1")
         check("Enter raises the window and closes the panel",
           [root.raised, root.widget.opened], [[{ wmClass: "brex", address: "0xbeef" }], false])
       }, 4000)
@@ -2089,7 +2112,7 @@ ShellRoot {
         var c = contentOf(root.widget)
         check("a click selects the row and runs focus even when it fails",
           [c.cursor, root.focusLines()[root.savedCount]],
-          ["recado://local/a2", "run|focus|recado://local/a2"])
+          ["recado://local/a2", "run|focus|--|recado://local/a2"])
         check("a failed jump stays open with recado's reason and no prefix",
           [root.widget.opened, textOf(c, "jumpFailure"), root.raised],
           [true, "agent recado://local/a2 is gone", []])
@@ -2133,7 +2156,7 @@ ShellRoot {
       }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
         check("a row on another Machine is passed to recado focus for its reason",
           [root.focusLines()[root.savedCount], textOf(contentOf(root.widget), "jumpFailure")],
-          ["run|focus|recado://rpi/r1",
+          ["run|focus|--|recado://rpi/r1",
             "agent recado://rpi/r1 is on Machine rpi; recado cannot show agents of other Machines yet"])
       }, 4000)
       step(() => writeFile(snapshotFile, JSON.stringify({
@@ -2154,7 +2177,7 @@ ShellRoot {
         check("a gone row is passed to recado focus for its reason",
           [contentOf(root.widget).cursor, root.focusLines()[root.savedCount],
             textOf(contentOf(root.widget), "jumpFailure")],
-          ["recado://local/gone1", "run|focus|recado://local/gone1",
+          ["recado://local/gone1", "run|focus|--|recado://local/gone1",
             "agent recado://local/gone1 is gone"])
       }, 4000)
       step(() => contentOf(root.widget).moveRequested(0, 1),
@@ -2165,7 +2188,7 @@ ShellRoot {
       step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
         check("an unknown row is passed to recado focus for its reason",
           [contentOf(root.widget).cursor, root.focusLines()[root.savedCount]],
-          ["recado://local/unk1", "run|focus|recado://local/unk1"])
+          ["recado://local/unk1", "run|focus|--|recado://local/unk1"])
       }, 4000)
       step(() => {
         var injected = "recado://local/x;echo${IFS}pwned>" + root.fakeDir + "/pwned"
@@ -2186,7 +2209,7 @@ ShellRoot {
         contentOf(root.widget).activateRequested(0)
       }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
         check("an address with a space arrives as one argument",
-          root.focusLines()[root.savedCount], "run|focus|recado://local/space case")
+          root.focusLines()[root.savedCount], "run|focus|--|recado://local/space case")
       }, 4000)
       step(() => contentOf(root.widget).moveRequested(0, 1),
         () => contentOf(root.widget).cursor === root.savedText, () => {
@@ -2196,7 +2219,22 @@ ShellRoot {
       step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
         check("an address never goes through a shell string",
           [root.focusLines()[root.savedCount], read(pwnedFile)],
-          ["run|focus|" + root.savedText, ""])
+          ["run|focus|--|" + root.savedText, ""])
+      }, 4000)
+      step(() => {
+        root.savedCount = root.focusCount()
+        root.service.jump("--help")
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("an address that begins with a dash is not read as an option",
+          root.focusLines()[root.savedCount], "run|focus|--|--help")
+        setFocusMode("long")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.focusCount()
+        root.service.jump("recado://local/a1")
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("a long reason for a failed jump is cut", root.service.jumpFailureDetail, "0".repeat(200))
+        root.service.cancelJump()
       }, 4000)
       step(() => writeFile(snapshotFile, panelFixtureA()),
         () => contentOf(root.widget).entries.count === 8, () => {

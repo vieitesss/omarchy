@@ -61,8 +61,14 @@ Scope {
     'if p=$(command -v recado); then :; ' +
     'elif [ -x "$HOME/.local/bin/recado" ]; then p="$HOME/.local/bin/recado"; ' +
     'else exit 127; fi; ' +
-    'exec /usr/bin/setpriv --pdeathsig KILL "$p" focus "$1"'
-  // Milliseconds a jump may run before it is stopped and counts as failed.
+    'exec /usr/bin/setpriv --pdeathsig KILL "$p" focus -- "$1"'
+  // Runs focusLauncher in a process group of its own. When this shell dies, the
+  // kernel sends timeout an ALRM, as if the time were up, and timeout kills its
+  // group. So stopping a jump never names a process by an id that may be reused.
+  readonly property string jumpKeeper:
+    '/usr/bin/setpriv --pdeathsig ALRM /usr/bin/timeout -s KILL "$1" /bin/sh -c "$2" recado-focus "$3"; exit $?'
+  // Milliseconds a jump may take, with any wait for a cancelled one to end,
+  // before it is stopped and counts as failed.
   property int jumpTimeLimit: 15000
   // Milliseconds a jump waits for Hyprland's fresh window list before deciding.
   property int windowRefreshLimit: 500
@@ -110,7 +116,6 @@ Scope {
   property int jumpToken: 0
   property int windowToken: 0
   property string windowBaseline: ""
-  property bool jumpTimedOut: false
   property string jumpOutText: ""
   property string jumpErrText: ""
   property string pendingJump: ""
@@ -391,20 +396,14 @@ Scope {
   }
 
   function startJumpProcess(target) {
-    jumpTimer.interval = Math.max(1, jumpTimeLimit)
-    jumpTimer.restart()
     jumpProcess.token = jumpToken
-    jumpProcess.command = ["/usr/bin/setsid", "/bin/sh", "-c", focusLauncher, "recado-focus", target]
+    // jumpTimer comes first; timeout's own limit is for when the shell hangs.
+    jumpProcess.command = ["/usr/bin/setpriv", "--pdeathsig", "KILL", "/bin/sh", "-c", jumpKeeper,
+      "recado-jump", String(jumpTimeLimit / 1000 + 1), focusLauncher, target]
     jumpProcess.running = true
   }
 
   function stopJumpProcess() {
-    var pid = Number(jumpProcess.processId || 0)
-    if (pid > 0) {
-      Quickshell.execDetached(["/bin/sh", "-c",
-        'kill -KILL -"$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null || true',
-        "kill-jump", String(pid)])
-    }
     if (jumpProcess.running) jumpProcess.signal(9)
   }
 
@@ -429,11 +428,12 @@ Scope {
     if (owner === undefined) clearJumpFailure()
     else clearJumpFailure(owner)
     jumpToken++
-    jumpTimedOut = false
     jumpOutText = ""
     jumpErrText = ""
     jumping = true
     jumpOwner = owner === undefined ? null : owner
+    jumpTimer.interval = Math.max(1, jumpTimeLimit)
+    jumpTimer.restart()
     if (jumpProcess.running) {
       pendingJump = target
       pendingTimer.interval = 20
@@ -457,8 +457,7 @@ Scope {
     jumpRefreshPoll.stop()
     jumpRefreshTimer.stop()
     windowToken++
-    jumpTimedOut = false
-    if (jumpProcess.running) stopJumpProcess()
+    stopJumpProcess()
     jumping = false
     jumpOwner = null
     if (owner === undefined) clearJumpFailure()
@@ -467,14 +466,12 @@ Scope {
 
   function timeoutJump() {
     if (!jumping) return
-    jumpTimedOut = true
-    jumpTimer.stop()
-    if (jumpProcess.running) stopJumpProcess()
-    else {
-      jumpToken++
-      jumpTimedOut = false
-      failJump("timeout", "")
-    }
+    // Fails at once, without waiting for the process to end.
+    jumpToken++
+    pendingJump = ""
+    pendingTimer.stop()
+    stopJumpProcess()
+    failJump("timeout", "")
   }
 
   function jumpReason(stderr, stdout) {
@@ -482,16 +479,11 @@ Scope {
     if (raw.trim() === "") raw = String(stdout || "")
     var text = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim()
     if (text.indexOf("recado:") === 0) text = text.slice(7).replace(/^\s+/, "")
-    return text
+    return boundedText(text, "jump reason")
   }
 
   function jumpExited(token, exitCode, stdout, stderr) {
     if (!jumping || token !== jumpToken) return
-    if (jumpTimedOut) {
-      jumpTimedOut = false
-      failJump("timeout", "")
-      return
-    }
     if (exitCode === 127) {
       failJump("missing", "")
       return
@@ -756,8 +748,8 @@ Scope {
     cancelCopy()
     if (copyProcess.running) stopCopyProcess()
     notifyTimer.stop()
+    // Quickshell itself kills a notification command that is still running.
     pendingNotification = null
-    stopNotifyProcess()
   }
 
   Process {

@@ -41,19 +41,23 @@ if [ "$1" = "focus" ]; then
     for arg in "$@"; do printf '|%s' "$arg" >> "$fake/focuses"; done
     printf '\n' >> "$fake/focuses"
     echo "$$" >> "$fake/focus-pids"
+    address=${!#}
     if [ -s "$fake/focus-mode" ]; then fmode=$(<"$fake/focus-mode"); else fmode=ok; fi
     case "$fmode" in
         ok)
-            printf 'focused %s\n' "$2"
+            printf 'focused %s\n' "$address"
             exit 0 ;;
         gone)
-            printf 'recado: agent %s is gone\n' "$2" >&2
+            printf 'recado: agent %s is gone\n' "$address" >&2
             exit 1 ;;
         remote)
-            printf 'recado: agent %s is on Machine rpi; recado cannot show agents of other Machines yet\n' "$2" >&2
+            printf 'recado: agent %s is on Machine rpi; recado cannot show agents of other Machines yet\n' "$address" >&2
             exit 1 ;;
         multiline)
             printf 'recado: first line\nsecond line\n' >&2
+            exit 1 ;;
+        long)
+            printf 'recado: %0300d\n' 0 >&2
             exit 1 ;;
         empty)
             exit 1 ;;
@@ -65,7 +69,7 @@ if [ "$1" = "focus" ]; then
             while :; do sleep 0.05; done ;;
         late)
             sleep 0.3
-            printf 'focused %s\n' "$2"
+            printf 'focused %s\n' "$address"
             exit 0 ;;
         *)
             exit 1 ;;
