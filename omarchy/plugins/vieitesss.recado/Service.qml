@@ -301,7 +301,8 @@ Scope {
   function beginWindowSelection(token) {
     if (!jumping || token !== jumpToken) return
     windowToken = token
-    if (typeof windowList === "function" || Array.isArray(windowList)) {
+    if (typeof windowList === "function"
+        || (windowList !== null && windowList !== undefined)) {
       finishJump(token)
       return
     }
@@ -346,7 +347,7 @@ Scope {
   function listWindows() {
     var raw = null
     if (typeof windowList === "function") raw = windowList()
-    else if (Array.isArray(windowList)) raw = windowList
+    else if (windowList !== null && windowList !== undefined) raw = windowList
     else raw = hyprlandWindows()
     var out = []
     if (!raw) return out
