@@ -81,7 +81,7 @@ PanelKeyCatcher {
     function onSnapshotChanged() { root.applyModel() }
     function onConditionChanged() { root.applyModel() }
     function onErrorChanged() { root.applyModel() }
-    function onJumpSucceeded() { if (root.widget) root.widget.close() }
+    function onJumpSucceeded(owner) { if (root.widget && owner === root.widget) root.widget.close() }
   }
 
   function clearJumpFailure() {
@@ -89,7 +89,7 @@ PanelKeyCatcher {
   }
 
   function cancelJump() {
-    if (root.service && typeof root.service.cancelJump === "function") root.service.cancelJump()
+    if (root.service && typeof root.service.cancelJump === "function") root.service.cancelJump(root.widget)
     else root.clearJumpFailure()
   }
 
@@ -109,7 +109,7 @@ PanelKeyCatcher {
   function activateCursor() {
     if (!root.service || typeof root.service.jump !== "function") return
     if (root.cursor === "" || root.service.jumping) return
-    root.service.jump(root.cursor)
+    root.service.jump(root.cursor, root.widget)
   }
 
   Timer {

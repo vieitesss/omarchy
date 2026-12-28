@@ -77,8 +77,9 @@ Scope {
   property string jumpOutText: ""
   property string jumpErrText: ""
   property string pendingJump: ""
+  property var jumpOwner: null
 
-  signal jumpSucceeded()
+  signal jumpSucceeded(var owner)
 
   readonly property string launcher:
     'if p=$(command -v recado); then :; ' +
@@ -139,6 +140,7 @@ Scope {
   function failJump(kind, detail) {
     jumpTimer.stop()
     jumping = false
+    jumpOwner = null
     jumpFailureKind = kind
     jumpFailureDetail = detail || ""
   }
@@ -175,7 +177,7 @@ Scope {
     startJumpProcess(target)
   }
 
-  function jump(address) {
+  function jump(address, owner) {
     if (jumping) return
     var target = String(address || "")
     if (target === "") return
@@ -185,6 +187,7 @@ Scope {
     jumpOutText = ""
     jumpErrText = ""
     jumping = true
+    jumpOwner = owner === undefined ? null : owner
     if (jumpProcess.running) {
       pendingJump = target
       pendingTimer.interval = 20
@@ -195,7 +198,9 @@ Scope {
     startJumpProcess(target)
   }
 
-  function cancelJump() {
+  function cancelJump(owner) {
+    if (owner !== undefined && owner !== null && jumping
+        && jumpOwner !== null && jumpOwner !== owner) return
     pendingJump = ""
     pendingTimer.stop()
     jumpToken++
@@ -203,6 +208,7 @@ Scope {
     jumpTimedOut = false
     if (jumpProcess.running) stopJumpProcess()
     jumping = false
+    jumpOwner = null
     clearJumpFailure()
   }
 
@@ -250,10 +256,12 @@ Scope {
       return
     }
     raiseBrexWindow(win)
+    var owner = jumpOwner
     jumping = false
+    jumpOwner = null
     jumpFailureKind = ""
     jumpFailureDetail = ""
-    jumpSucceeded()
+    jumpSucceeded(owner)
   }
 
   function normaliseWindow(raw) {
