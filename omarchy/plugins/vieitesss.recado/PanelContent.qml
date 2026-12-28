@@ -794,7 +794,7 @@ PanelKeyCatcher {
           acceptedButtons: Qt.LeftButton
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onEntered: root.setCursor(entryRow.entryAddress)
+          onPositionChanged: root.setCursor(entryRow.entryAddress)
           onClicked: {
             root.clearJumpFailure()
             if (root.service && root.service.jumping) return
