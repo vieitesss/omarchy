@@ -29,7 +29,7 @@ PanelKeyCatcher {
   property double nowMs: Date.now()
   property int revision: 0
 
-  readonly property int indentStep: Style.space(16)
+  readonly property int indentStep: Style.space(8)
   readonly property int columnGap: Style.space(8)
   readonly property int rowHeight: Style.spacing.popupRowHeight
   readonly property int headerHeight: Style.space(30)
@@ -547,6 +547,10 @@ PanelKeyCatcher {
       readonly property string entryAddress: address
       readonly property string entryMachine: machineName
       readonly property var shownState: root.displayState(agentState, agentWaiting)
+      readonly property real stateTextWidth: Math.max(
+        bodyMetrics.advanceWidth(shownState.text), boldMetrics.advanceWidth(shownState.text)) + Style.space(2)
+      readonly property real indentWidth: Math.min(depth * root.indentStep,
+        Math.max(0, root.stateColumn - stateTextWidth))
       readonly property bool dimmedState: kind === "agent" && (agentState === "gone" || agentState === "unknown")
       readonly property bool dimmed: stale || dimmedState
       width: tree.width
@@ -618,7 +622,7 @@ PanelKeyCatcher {
             Item {
               id: indent
               x: root.mirrored ? parent.width - width : 0
-              width: depth * root.indentStep
+              width: entryRow.indentWidth
               height: 1
             }
             Text {
