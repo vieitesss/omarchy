@@ -171,9 +171,10 @@ closes. A jump runs `recado focus ADDRESS`, raises the Rex (`brex`) window
 through Hyprland and closes the panel; if it fails, the panel stays open with
 recado's reason.
 
-Before the first snapshot the icon has a `?`. When recado is missing, too old
-for the stream, or the stream stops, the icon shows `?` with the reason in its
-tooltip and retries back off up to a minute. It needs a recado with
+Before the first snapshot the icon shows alone, with `Connecting` in its
+tooltip. The `?` is only for a stream that fails: when recado is missing, too
+old for the stream, or the stream stops, the icon shows `?` with the reason in
+its tooltip and retries back off up to a minute. It needs a recado with
 `recado agents --watch --json`; while its panel is open the stream reads remote
 Machines every 10 s, and every 60 s while closed.
 
