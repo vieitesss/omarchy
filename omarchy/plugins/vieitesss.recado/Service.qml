@@ -321,11 +321,15 @@ Scope {
     notifyProcess.running = true
   }
 
+  function stopNotifyProcess() {
+    if (notifyProcess.running) notifyProcess.signal(9)
+  }
+
   function timeoutNotify() {
     notifyTimer.stop()
     if (!notifyProcess.running || notifyActiveToken === 0) return
     notifyTimedOut = true
-    notifyProcess.signal(9)
+    stopNotifyProcess()
   }
 
   function notifyEnded(token, exitCode) {
@@ -753,7 +757,7 @@ Scope {
     if (copyProcess.running) stopCopyProcess()
     notifyTimer.stop()
     pendingNotification = null
-    if (notifyProcess.running) notifyProcess.signal(9)
+    stopNotifyProcess()
   }
 
   Process {
