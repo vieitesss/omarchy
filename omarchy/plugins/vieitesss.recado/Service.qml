@@ -76,6 +76,7 @@ Scope {
   property bool jumpTimedOut: false
   property string jumpOutText: ""
   property string jumpErrText: ""
+  property string pendingJump: ""
 
   signal jumpSucceeded()
 
@@ -142,16 +143,7 @@ Scope {
     jumpFailureDetail = detail || ""
   }
 
-  function jump(address) {
-    if (jumping) return
-    var target = String(address || "")
-    if (target === "" || jumpProcess.running) return
-    clearJumpFailure()
-    jumpToken++
-    jumpTimedOut = false
-    jumpOutText = ""
-    jumpErrText = ""
-    jumping = true
+  function startJumpProcess(target) {
     jumpTimer.interval = Math.max(1, jumpTimeLimit)
     jumpTimer.restart()
     jumpProcess.token = jumpToken
@@ -159,7 +151,43 @@ Scope {
     jumpProcess.running = true
   }
 
+  function startPendingJump() {
+    pendingTimer.stop()
+    if (pendingJump === "") return
+    if (jumpProcess.running) {
+      pendingTimer.interval = 20
+      pendingTimer.restart()
+      return
+    }
+    var target = pendingJump
+    pendingJump = ""
+    if (!jumping) return
+    startJumpProcess(target)
+  }
+
+  function jump(address) {
+    if (jumping) return
+    var target = String(address || "")
+    if (target === "") return
+    clearJumpFailure()
+    jumpToken++
+    jumpTimedOut = false
+    jumpOutText = ""
+    jumpErrText = ""
+    jumping = true
+    if (jumpProcess.running) {
+      pendingJump = target
+      pendingTimer.interval = 20
+      pendingTimer.restart()
+      return
+    }
+    pendingJump = ""
+    startJumpProcess(target)
+  }
+
   function cancelJump() {
+    pendingJump = ""
+    pendingTimer.stop()
     jumpToken++
     jumpTimer.stop()
     jumpTimedOut = false
@@ -453,5 +481,11 @@ Scope {
     id: jumpTimer
     repeat: false
     onTriggered: root.timeoutJump()
+  }
+
+  Timer {
+    id: pendingTimer
+    repeat: false
+    onTriggered: root.startPendingJump()
   }
 }
