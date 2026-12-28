@@ -826,6 +826,87 @@ ShellRoot {
       return
     }
 
+    if (root.scenario === "jumpcancel") {
+      root.fakeWindows = [
+        { "class": "firefox", address: "0x1", focusOrder: 0 },
+        { "class": "brex", address: "0xbeef", focusOrder: 1 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("slow")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        setFocusMode("ok")
+      })
+      step(() => {
+        var c = contentOf(root.widget)
+        c.closeRequested()
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).setCursor("recado://local/a2")
+        contentOf(root.widget).activateCursor()
+      }, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping
+        && !root.widget.opened, () => {
+        check("a jump asked for right after a cancelled one runs once the old process ends",
+          root.focusLines()[root.savedCount], "run|focus|recado://local/a2")
+        check("the queued jump raises the window and closes the panel it came from",
+          [root.raised, root.widget.opened, root.service.jumpFailureKind],
+          [[{ wmClass: "brex", address: "0xbeef" }], false, ""])
+      }, 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("the cancelled jump process is gone once the queued one ran", probe.alive, false))
+      step(() => {
+        root.service.jumpTimeLimit = 5000
+        setFocusMode("slow")
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        setFocusMode("ok")
+      })
+      step(() => {
+        var c = contentOf(root.widget)
+        c.closeRequested()
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+        contentOf(root.widget).setCursor("recado://local/a2")
+        contentOf(root.widget).activateCursor()
+        contentOf(root.widget).closeRequested()
+      })
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () => {
+        check("a queued jump is cancelled when the panel closes before the old process ends",
+          root.focusCount(), root.savedCount + 1)
+        check("the cancelled queued jump raises no window and leaves the panel closed",
+          [root.raised, root.service.jumping, root.widget.opened], [[], false, false])
+      })
+      step(() => { root.waitUntil = Date.now() + 300 }, () => Date.now() >= root.waitUntil, () =>
+        check("a cancelled queued jump never starts", root.focusCount(), root.savedCount + 1), 2000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "jump") {
       root.fakeWindows = [
         { "class": "firefox", address: "0x1", focusOrder: 0 },
