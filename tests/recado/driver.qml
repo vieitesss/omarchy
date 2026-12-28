@@ -683,6 +683,18 @@ ShellRoot {
         check("a snapshot while scrolled does not jump the scroll",
           contentOf(root.widget).listView.contentY, root.savedY)
       })
+      step(() => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/m0")
+        c.listView.contentY = 200
+        root.savedY = c.listView.contentY
+        root.savedText = c.cursor
+        writeFile(snapshotFile, panelFixtureC(false))
+      }, () => rowText(root.widget, "recado://local/m5", "dirLabel") === "~/work/5", () => {
+        var c = contentOf(root.widget)
+        check("a snapshot with a selected row while scrolled does not jump the scroll",
+          [c.cursor, c.listView.contentY], [root.savedText, root.savedY])
+      })
       step(() => root.stopCurrent(), () => true)
       return
     }
