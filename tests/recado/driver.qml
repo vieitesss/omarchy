@@ -1154,6 +1154,8 @@ ShellRoot {
         check("y passes the address as one argument of the copy command",
           [root.copyArgs().indexOf("recado://local/a1") >= 0, root.copyArgs().slice(-1)[0]],
           [true, "recado://local/a1"])
+        check("y passes -- before the address to the copy command",
+          root.copyArgs().slice(0, 3), ["2", "--", "recado://local/a1"])
         check("the copy command ran once", root.copyCalls(), root.savedCount + 1)
         check("copying keeps the panel open and the row selected",
           [root.widget.opened, c.cursor], [true, "recado://local/a1"])
