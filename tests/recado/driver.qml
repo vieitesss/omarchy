@@ -1096,6 +1096,36 @@ ShellRoot {
         [bare.id, bare.address, bare.depth, bare.state, bare.dir === undefined, bare.name === undefined],
         ["bare", "recado://local/bare", 0, "busy", true, true])
     })
+    step(() => {
+      writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 1, asking: 0, extraTop: "ignore me",
+        machines: [{
+          name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", extraMachine: "ignore me",
+          agents: [{
+            id: "a1", address: "recado://local/a1", depth: 0, state: "idle",
+            waiting: true, dir: "~/x", extraAgent: "ignore me"
+          }]
+        }]
+      }))
+    }, () => root.service.condition === "ok" && root.service.waiting === 1, () => {
+      var snap = root.service.snapshot
+      check("unknown fields at every level are ignored", [
+        Object.keys(snap).sort(),
+        Object.keys(snap.machines[0]).sort(),
+        Object.keys(snap.machines[0].agents[0]).sort()
+      ], [
+        ["asking", "machines", "v", "waiting"],
+        ["agents", "as_of", "name", "status"],
+        ["address", "depth", "dir", "id", "state", "waiting"]
+      ])
+    })
+    step(() => {
+      writeFile(snapshotFile, JSON.stringify({ v: 2, waiting: 0, asking: 0, machines: [] }))
+    }, () => root.service.condition === "error", () => {
+      check("a snapshot with another version is refused as invalid",
+        [root.service.error, root.service.snapshot, root.service.condition],
+        ["invalid", null, "error"])
+    }, 4000)
     step(() => root.stopCurrent(), () => true)
 
     // A line over 1 MB is ignored and the stream keeps running.
