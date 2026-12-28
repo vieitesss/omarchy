@@ -6,11 +6,21 @@ set -uo pipefail
 
 repo_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 work_root=$(mktemp -d "${TMPDIR:-/tmp}/omarchy-recado-test.XXXXXX") || exit 1
-trap 'rm -rf "$work_root"' EXIT
+hypr_pid=
+cleanup() {
+    if [ -n "$hypr_pid" ]; then
+        kill "$hypr_pid" 2>/dev/null || true
+        wait "$hypr_pid" 2>/dev/null || true
+    fi
+    rm -rf "$work_root"
+}
+trap cleanup EXIT
 failed=0
 
 mkdir -p "$work_root/bin" "$work_root/nobin" "$work_root/config" "$work_root/home-main" \
-    "$work_root/home-missing" "$work_root/home-local" "$work_root/run"
+    "$work_root/home-missing" "$work_root/home-local" "$work_root/run" \
+    "$work_root/fake-hypr"
+hypr_responses="$work_root/fake-hypr/responses.json"
 chmod 700 "$work_root/run"
 cp -- "$repo_root/tests/recado/driver.qml" "$work_root/config/shell.qml"
 ln -s /usr/share/omarchy/shell/Commons "$work_root/config/Commons"
@@ -118,20 +128,22 @@ for dir in "$work_root/bin" "$work_root/nobin"; do
 done
 
 run_driver() {
-    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-}
+    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-} hypr_sig=${6:-}
+    local env_args=(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u HYPRLAND_INSTANCE_SIGNATURE LC_NUMERIC=C)
+    if [ -n "$hypr_sig" ]; then env_args+=("HYPRLAND_INSTANCE_SIGNATURE=$hypr_sig"); fi
+    env_args+=(HOME="$home" XDG_RUNTIME_DIR="$work_root/run"
+        PATH="$path" FAKE_DIR="$fake" PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado"
+        FAKE_HYPR_FILE="$hypr_responses"
+        OMARCHY_LANGUAGE_FILE="$language_file" RECADO_SCENARIO="$scenario"
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software)
     mkdir -p "$fake"
     head -c 1048600 /dev/zero | tr '\0' x > "$fake/oversize"
-    env -u WAYLAND_DISPLAY -u XDG_STATE_HOME LC_NUMERIC=C \
-        HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
-        PATH="$path" FAKE_DIR="$fake" PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado" \
-        OMARCHY_LANGUAGE_FILE="$language_file" RECADO_SCENARIO="$scenario" \
-        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-        timeout 90 quickshell -p "$work_root/config" --no-color 2>&1
+    "${env_args[@]}" timeout 90 quickshell -p "$work_root/config" --no-color 2>&1
 }
 
 run_case() {
-    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-} output
-    output=$(run_driver "$scenario" "$home" "$path" "$fake" "$language_file")
+    local scenario=$1 home=$2 path=$3 fake=$4 language_file=${5:-} hypr_sig=${6:-} output
+    output=$(run_driver "$scenario" "$home" "$path" "$fake" "$language_file" "$hypr_sig")
     printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
     if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
         || grep -F "$repo_root/omarchy/plugins/vieitesss.recado" <<< "$output" | grep -qE 'WARN|ERROR'; then
@@ -147,6 +159,19 @@ run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
 run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
 run_case brex "$work_root/home-main" "$work_root/bin" "$work_root/fake-brex"
 run_case jumpmulti "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpmulti"
+printf '%s\n' '{"clients":[{"address":"0xbeef","class":"brex","focusHistoryID":0},{"address":"0xcafe","class":"brex","focusHistoryID":2}],"monitors":[],"workspaces":[],"activewindow":{}}' > "$hypr_responses"
+python3 "$repo_root/tests/recado/fake-hyprland.py" "$work_root/run/hypr/probe" "$hypr_responses" \
+    > "$work_root/fake-hypr/server.out" 2>&1 &
+hypr_pid=$!
+for _ in $(seq 1 200); do
+    [ -S "$work_root/run/hypr/probe/.socket.sock" ] \
+        && [ -S "$work_root/run/hypr/probe/.socket2.sock" ] && break
+    sleep 0.01
+done
+run_case hypr "$work_root/home-main" "$work_root/bin" "$work_root/fake-hyprdata" "" probe
+kill "$hypr_pid" 2>/dev/null || true
+wait "$hypr_pid" 2>/dev/null || true
+hypr_pid=
 run_case jumpstop "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpstop"
 run_case jumpcancel "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpcancel"
 run_case jump "$work_root/home-main" "$work_root/bin" "$work_root/fake-jump"

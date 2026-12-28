@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons as Commons
 import qs.Ui
@@ -10,6 +11,7 @@ ShellRoot {
   id: root
 
   readonly property string fakeDir: Quickshell.env("FAKE_DIR")
+  readonly property string hyprResponsesPath: Quickshell.env("FAKE_HYPR_FILE") || ""
   readonly property string scenario: Quickshell.env("RECADO_SCENARIO") || "main"
   readonly property string icon: "󰚩"
 
@@ -43,6 +45,7 @@ ShellRoot {
   FileView { id: focusPidsFile; path: root.fakeDir + "/focus-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: focusChildrenFile; path: root.fakeDir + "/focus-children"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: pwnedFile; path: root.fakeDir + "/pwned"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: hyprResponsesFile; path: root.hyprResponsesPath; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -104,6 +107,21 @@ ShellRoot {
       v: 1, waiting: waiting, asking: asking,
       machines: [{ name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: agents }]
     })
+  }
+  function hyprPayload(clients, delay) {
+    return JSON.stringify({
+      clients: clients, monitors: [], workspaces: [], activewindow: {},
+      _delay: delay || {}
+    })
+  }
+  function hyprClasses() {
+    var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var ipc = list[i].lastIpcObject || {}
+      out.push(String(ipc["class"] || ""))
+    }
+    return out
   }
 
   function startService(options) {
@@ -826,6 +844,100 @@ ShellRoot {
         var row = rowOf(root.widget, "recado://local/nostate")
         check("an agent with no state shows -", row ? textOf(row, "stateLabel") : null, "-")
       })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "hypr") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("ok")
+        startService({
+          retryMin: 60000,
+          jumpTimeLimit: 5000,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null
+        && Hyprland.toplevels && Hyprland.toplevels.values.length === 2, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, 6000)
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "brex", focusHistoryID: 2 },
+          { address: "0xcafe", "class": "brex", focusHistoryID: 0 }
+        ], { clients: 0.3 }))
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping
+        && !root.widget.opened, () => {
+        check("a jump reads the freshly focused brex window from Hyprland", root.raised,
+          [{ wmClass: "brex", address: "0xcafe" }])
+        check("a fresh window choice leaves no jump failure", root.service.jumpFailureKind, "")
+      }, 4000)
+      step(() => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 }
+        ]))
+        Hyprland.refreshToplevels()
+      }, () => {
+        var classes = root.hyprClasses()
+        return classes.length === 2 && classes.every(c => c === "firefox")
+      }, () => buttonOf(root.widget).pressed(Qt.LeftButton), 4000)
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xdead", "class": "brex", focusHistoryID: 0 }
+        ], { clients: 0.3 }))
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a2")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping
+        && !root.widget.opened, () => {
+        check("a jump waits for a brex window the fresh answer brings", root.raised,
+          [{ wmClass: "brex", address: "0xdead" }])
+      }, 4000)
+      step(() => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xdead", "class": "firefox", focusHistoryID: 0 }
+        ]))
+        Hyprland.refreshToplevels()
+      }, () => {
+        var classes = root.hyprClasses()
+        return classes.length === 3 && classes.every(c => c === "firefox")
+      }, () => buttonOf(root.widget).pressed(Qt.LeftButton), 4000)
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xdead", "class": "firefox", focusHistoryID: 0 }
+        ], { clients: 5 }))
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a3")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        root.savedNow = Date.now()
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1
+        && root.service.jumpFailureKind === "no-window" && !root.service.jumping, () => {
+        check("a jump waits a bounded time before it says no window was found",
+          [root.widget.opened, textOf(contentOf(root.widget), "jumpFailure"),
+            Date.now() - root.savedNow < 2500],
+          [true, "no Rex window found", true])
+      }, 2500)
       step(() => root.stopCurrent(), () => true)
       return
     }
