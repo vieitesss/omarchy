@@ -117,6 +117,24 @@ done
 FAKE
 chmod +x "$work_root/recado"
 cp -- "$work_root/recado" "$work_root/bin/recado"
+
+# Stands in for wl-copy, recording every argument. It never touches a real
+# clipboard.
+cat > "$work_root/fake-wl-copy" <<'FAKE'
+#!/bin/bash
+fake=${FAKE_DIR:?}
+printf 'call\n' >> "$fake/copy-calls"
+{
+    printf '%s\n' "$#"
+    for arg in "$@"; do printf '%s\n' "$arg"; done
+} > "$fake/copy-args"
+if [ -s "$fake/copy-mode" ] && [ "$(<"$fake/copy-mode")" = "fail" ]; then
+    exit 1
+fi
+printf '%s' "${!#}" > "$fake/copied"
+exit 0
+FAKE
+chmod +x "$work_root/fake-wl-copy"
 mkdir -p "$work_root/home-local/.local/bin"
 cp -- "$work_root/recado" "$work_root/home-local/.local/bin/recado"
 
@@ -132,7 +150,8 @@ run_driver() {
     local env_args=(env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u HYPRLAND_INSTANCE_SIGNATURE LC_NUMERIC=C)
     if [ -n "$hypr_sig" ]; then env_args+=("HYPRLAND_INSTANCE_SIGNATURE=$hypr_sig"); fi
     env_args+=(HOME="$home" XDG_RUNTIME_DIR="$work_root/run"
-        PATH="$path" FAKE_DIR="$fake" PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado"
+        PATH="$path" FAKE_DIR="$fake" FAKE_COPY="$work_root/fake-wl-copy"
+        PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado"
         FAKE_HYPR_FILE="$hypr_responses"
         OMARCHY_LANGUAGE_FILE="$language_file" RECADO_SCENARIO="$scenario"
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software)
@@ -160,6 +179,8 @@ run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
 run_case brex "$work_root/home-main" "$work_root/bin" "$work_root/fake-brex"
 run_case jumpmulti "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpmulti"
 run_case panelfailure "$work_root/home-main" "$work_root/bin" "$work_root/fake-panelfailure"
+run_case copy "$work_root/home-main" "$work_root/bin" "$work_root/fake-copycase"
+run_case copyisolate "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyisolate"
 printf '%s\n' '{"clients":[{"address":"0xbeef","class":"brex","focusHistoryID":0},{"address":"0xcafe","class":"brex","focusHistoryID":2}],"monitors":[],"workspaces":[],"activewindow":{}}' > "$hypr_responses"
 python3 "$repo_root/tests/recado/fake-hyprland.py" "$work_root/run/hypr/probe" "$hypr_responses" \
     > "$work_root/fake-hypr/server.out" 2>&1 &
@@ -244,6 +265,15 @@ else
     failed=1
 fi
 
+if grep -Fq "\`y\` copies the selected agent's address" "$repo_root/README.md" \
+    && grep -Fq "\`Shift + y\` copies its upstream" "$repo_root/README.md" \
+    && grep -Fq 'right-clicking a row selects it and copies its address' "$repo_root/README.md"; then
+    echo "ok - the README describes copying addresses"
+else
+    echo "not ok - the README describes copying addresses"
+    failed=1
+fi
+
 if grep -Fq 'o.rebind("SUPER + CTRL + A", "Recado", { panel = "vieitesss.recado" })' \
         "$repo_root/hypr/bindings.lua" \
     && grep -Fq 'o.rebind("SUPER + ALT + A", "Audio", { panel = "omarchy.audio" })' \
@@ -303,7 +333,7 @@ if [ $# -gt 0 ]; then
             > "$work_root/panels/$theme.log" 2>&1 \
             || { cat "$work_root/panels/$theme.log" >&2; failed=1; }
     done
-    for name in tree nobody unreachable failing many jumpfail; do
+    for name in tree nobody unreachable failing many jumpfail copied; do
         if magick \( "$work_root/panels/tokyo-night/$name.png" \
             "$work_root/panels/catppuccin-latte/$name.png" +append \) \
             "$1/recado-panel-$name.png"; then

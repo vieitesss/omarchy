@@ -10,6 +10,10 @@
   "jump.timeout": "recado tardó demasiado",
   "jump.noWindow": "no se encontró ninguna ventana de Rex",
   "jump.failed": "recado falló",
+  "copy.copied": "Copiado %1",
+  "copy.upstreamRemote": "las direcciones upstream son solo para los agentes de este equipo",
+  "copy.upstreamNone": "recado no dio ninguna dirección upstream para este agente",
+  "copy.failed": "no se pudo copiar la dirección",
   "summary.none": "nada esperando por ti",
   "summary.waiting": {
     "one": "%1 esperando por ti",

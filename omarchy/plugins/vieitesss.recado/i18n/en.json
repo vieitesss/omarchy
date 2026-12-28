@@ -10,6 +10,10 @@
   "jump.timeout": "recado took too long",
   "jump.noWindow": "no Rex window found",
   "jump.failed": "recado failed",
+  "copy.copied": "Copied %1",
+  "copy.upstreamRemote": "upstream addresses are only for this machine's agents",
+  "copy.upstreamNone": "recado gave no upstream address for this agent",
+  "copy.failed": "could not copy the address",
   "summary.none": "nothing waiting on you",
   "summary.waiting": {
     "one": "%1 waiting on you",

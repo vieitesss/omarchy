@@ -46,6 +46,10 @@ ShellRoot {
   FileView { id: focusChildrenFile; path: root.fakeDir + "/focus-children"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: pwnedFile; path: root.fakeDir + "/pwned"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: hyprResponsesFile; path: root.hyprResponsesPath; blockAllReads: true; printErrors: false }
+  FileView { id: copyArgsFile; path: root.fakeDir + "/copy-args"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: copiedFile; path: root.fakeDir + "/copied"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: copyModeFile; path: root.fakeDir + "/copy-mode"; blockAllReads: true; printErrors: false }
+  FileView { id: copyCallsFile; path: root.fakeDir + "/copy-calls"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -90,6 +94,10 @@ ShellRoot {
   function focusPids() { return lines(read(focusPidsFile)) }
   function focusChildren() { return lines(read(focusChildrenFile)) }
   function setFocusMode(mode) { writeFile(focusModeFile, mode) }
+  function setCopyMode(mode) { writeFile(copyModeFile, mode) }
+  function copyCalls() { return lines(read(copyCallsFile)).length }
+  function copied() { return read(copiedFile) }
+  function copyArgs() { return lines(read(copyArgsFile)) }
   function fakeWindowList() { return root.fakeWindows }
   function fakeRaiseWindow(win) {
     root.raised = root.raised.concat([{ wmClass: win.wmClass, address: win.address }])
@@ -131,7 +139,8 @@ ShellRoot {
       Qt.exit(1)
       return
     }
-    service = component.createObject(root, options || {})
+    var opts = Object.assign({ copyCommand: Quickshell.env("FAKE_COPY") || "wl-copy" }, options || {})
+    service = component.createObject(root, opts)
     if (!service) {
       console.log("not ok - service creates")
       Qt.exit(1)
@@ -341,6 +350,27 @@ ShellRoot {
         { name: "box", status: "connecting", agents: [u1] },
         { name: "nas", status: "unreachable", error: "ssh failed", agents: [] },
         { name: "spare", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: [] }
+      ]
+    })
+  }
+
+  function copyFixture() {
+    return JSON.stringify({
+      v: 1, waiting: 1, asking: 0,
+      machines: [
+        { name: "local", status: "ok", as_of: "2026-12-28T17:00:00Z", agents: [
+          panelAgent("a1", { address: "recado://local/a1", state: "busy", waiting: true,
+            upstream: "recado+upstream://inst/manager" }),
+          panelAgent("a2", { address: "recado://local/a2", state: "idle" }),
+          panelAgent("a3", { address: "recado://local/a3", state: "gone",
+            upstream: "recado+upstream://inst/gone" }),
+          panelAgent("a4", { address: "recado://local/a4", state: "unknown" })
+        ] },
+        { name: "rpi", status: "ok", agents: [
+          panelAgent("r1", { address: "recado://rpi/r1", state: "busy",
+            upstream: "recado+upstream://rpi/ignored" }),
+          panelAgent("r2", { address: "recado://rpi/r2", state: "gone" })
+        ] }
       ]
     })
   }
@@ -916,6 +946,37 @@ ShellRoot {
         writeFile(hyprResponsesFile, hyprPayload([
           { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
           { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xdead", "class": "brex", focusHistoryID: 1 }
+        ]))
+        Hyprland.refreshToplevels()
+      }, () => {
+        var classes = root.hyprClasses()
+        return classes.length === 3 && classes.filter(c => c === "brex").length === 1
+      }, () => buttonOf(root.widget).pressed(Qt.LeftButton), 4000)
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        // The fresh request is slow: a list with one brex window needs no answer.
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xdead", "class": "brex", focusHistoryID: 1 }
+        ], { clients: 2 }))
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        root.savedNow = Date.now()
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1
+        && !root.service.jumping && !root.widget.opened, () => {
+        check("a jump raises the one brex window at once without waiting for a fresh list",
+          [root.raised, Date.now() - root.savedNow < 400, root.service.jumpFailureKind],
+          [[{ wmClass: "brex", address: "0xdead" }], true, ""])
+      }, 4000)
+      step(() => {
+        writeFile(hyprResponsesFile, hyprPayload([
+          { address: "0xbeef", "class": "firefox", focusHistoryID: 0 },
+          { address: "0xcafe", "class": "firefox", focusHistoryID: 0 },
           { address: "0xdead", "class": "firefox", focusHistoryID: 0 }
         ]))
         Hyprland.refreshToplevels()
@@ -1044,6 +1105,257 @@ ShellRoot {
           [root.widget.opened, root.extraWidget.opened, root.raised],
           [false, true, [{ wmClass: "brex", address: "0xbeef" }]])
       }, 4000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "copy") {
+      root.fakeWindows = [
+        { "class": "brex", address: "0xbeef", focusOrder: 0 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setFocusMode("ok")
+        setCopyMode("ok")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && namedIn(contentOf(root.widget), "entry").length === 8, () => {
+        var c = contentOf(root.widget)
+        root.savedCount = root.copyCalls()
+        c.textKey("y", 0)
+        c.textKey("Y", Qt.ShiftModifier)
+      })
+      step(() => { root.waitUntil = Date.now() + 150 }, () => Date.now() >= root.waitUntil, () => {
+        var c = contentOf(root.widget)
+        check("with nothing selected the copy keys copy nothing and say nothing",
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText, c.cursor],
+          [root.savedCount, false, "", ""])
+      })
+      step(() => {
+        contentOf(root.widget).setCursor("recado://local/a1")
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1", () => {
+        var c = contentOf(root.widget)
+        check("y copies the selected address exactly, with no newline", root.copied(), "recado://local/a1")
+        check("y passes the address as one argument of the copy command",
+          [root.copyArgs().indexOf("recado://local/a1") >= 0, root.copyArgs().slice(-1)[0]],
+          [true, "recado://local/a1"])
+        check("the copy command ran once", root.copyCalls(), root.savedCount + 1)
+        check("copying keeps the panel open and the row selected",
+          [root.widget.opened, c.cursor], [true, "recado://local/a1"])
+        check("copying says Copied ADDRESS on one plain-text line",
+          [c.jumpFailureText, c.jumpFailureLabel.visible,
+            c.jumpFailureLabel.textFormat === Text.PlainText,
+            c.jumpFailureLabel.text.indexOf("\n") < 0,
+            c.jumpFailureLabel.wrapMode === Text.NoWrap],
+          ["Copied recado://local/a1", true, true, true, true])
+        check("a copied line is not the urgent error colour",
+          Qt.colorEqual(c.jumpFailureLabel.color, Commons.Color.popups.text), true)
+        check("copying runs no jump", [root.focusCount(), root.raised], [0, []])
+      }, 4000)
+      step(() => contentOf(root.widget).moveRequested(0, 1),
+        () => contentOf(root.widget).cursor === "recado://local/a2", () => {
+        var c = contentOf(root.widget)
+        check("the next key clears the copied line",
+          [c.jumpFailureLabel.visible, c.jumpFailureText], [false, ""])
+      })
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2", () => {
+        check("y copies a local agent with no upstream", root.copied(), "recado://local/a2")
+        contentOf(root.widget).setCursor("recado://local/a3")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a3", () => {
+        check("y copies a gone agent", root.copied(), "recado://local/a3")
+        contentOf(root.widget).setCursor("recado://local/a4")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a4", () => {
+        check("y copies an unknown agent", root.copied(), "recado://local/a4")
+        contentOf(root.widget).setCursor("recado://rpi/r1")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado://rpi/r1", () => {
+        check("y copies an agent on another Machine as its address from here",
+          root.copied(), "recado://rpi/r1")
+        contentOf(root.widget).setCursor("recado://local/a1")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/manager", () => {
+        check("Shift + Y copies the upstream address of a local agent",
+          [root.copied(), root.copyCalls()], ["recado+upstream://inst/manager", root.savedCount + 1])
+        contentOf(root.widget).setCursor("recado://local/a3")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", Qt.ShiftModifier)
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/gone", () => {
+        check("Shift + Y copies a gone local agent's upstream", root.copied(), "recado+upstream://inst/gone")
+        contentOf(root.widget).setCursor("recado://local/a2")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
+      }, () => contentOf(root.widget).jumpFailureText === "recado gave no upstream address for this agent", () => {
+        var c = contentOf(root.widget)
+        check("Shift + Y on a local agent without upstream copies nothing and says why",
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
+          [root.savedCount, true, "recado gave no upstream address for this agent"])
+        contentOf(root.widget).setCursor("recado://rpi/r1")
+      }, 4000)
+      step(() => {
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
+      }, () => contentOf(root.widget).jumpFailureText === "upstream addresses are only for this machine's agents", () => {
+        var c = contentOf(root.widget)
+        check("Shift + Y on another Machine's agent copies nothing and says why",
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
+          [root.savedCount, true, "upstream addresses are only for this machine's agents"])
+        contentOf(root.widget).setCursor("recado://local/a1")
+      }, 4000)
+      step(() => {
+        setCopyMode("fail")
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
+        var c = contentOf(root.widget)
+        check("a failed copy stays open and says why",
+          [root.widget.opened, c.jumpFailureLabel.visible, c.jumpFailureText],
+          [true, true, "could not copy the address"])
+        check("a failed copy does not say Copied",
+          c.jumpFailureText.indexOf("Copied"), -1)
+        setCopyMode("ok")
+      }, 4000)
+      step(() => {
+        root.service.copyCommand = root.fakeDir + "/no-such-copy"
+        root.savedCount = root.copyCalls()
+        contentOf(root.widget).textKey("y", 0)
+      }, () => contentOf(root.widget).jumpFailureText === "could not copy the address", () => {
+        check("a missing copy command says why and stays open",
+          [root.widget.opened, contentOf(root.widget).jumpFailureText],
+          [true, "could not copy the address"])
+        root.service.copyCommand = Quickshell.env("FAKE_COPY") || "wl-copy"
+      }, 4000)
+      step(() => {
+        var injected = "recado://local/x;echo${IFS}pwned>" + root.fakeDir + "/pwned"
+        root.savedText = injected
+        writeFile(snapshotFile, JSON.stringify({
+          v: 1, waiting: 0, asking: 0,
+          machines: [{ name: "local", status: "ok", agents: [
+            { id: "inject", address: injected, depth: 0, state: "idle", dir: "~/inject" }
+          ] }]
+        }))
+      }, () => contentOf(root.widget).entries.count === 2
+        && orderedAgentRows(root.widget).length === 1, () => {
+        var rows = orderedAgentRows(root.widget)
+        root.savedText = rows[0].entryAddress
+        contentOf(root.widget).setCursor(root.savedText)
+      })
+      step(() => contentOf(root.widget).textKey("y", 0),
+        () => contentOf(root.widget).jumpFailureText === "Copied " + root.savedText, () => {
+        check("a copied address keeps spaces and shell characters exact",
+          [root.copied(), root.copyArgs().slice(-1)[0], read(pwnedFile)],
+          [root.savedText, root.savedText, ""])
+        writeFile(snapshotFile, copyFixture())
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).entries.count === 8, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a2"), "agentMouse")
+        mouse.clicked({ button: Qt.RightButton })
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2", () => {
+        var c = contentOf(root.widget)
+        check("a right click selects the row and copies its address without jumping",
+          [c.cursor, root.copied(), root.focusCount(), root.raised, root.widget.opened],
+          ["recado://local/a2", "recado://local/a2", 0, [], true])
+        c.closeRequested()
+      }, 4000)
+      step(() => {}, () => !root.widget.opened, () => {
+        check("closing clears the copied line and the notice",
+          [root.service.noticeKindFor(root.widget), root.service.noticeDetailFor(root.widget)], ["", ""])
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        check("reopening shows no old copy line",
+          [c.jumpFailureLabel.visible, c.jumpFailureText], [false, ""])
+        root.savedCount = root.focusCount()
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a1"), "agentMouse")
+        mouse.clicked({ button: Qt.LeftButton })
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
+        check("a left click on a row still jumps and closes the panel",
+          [root.focusLines()[root.savedCount], root.raised, root.widget.opened],
+          ["run|focus|recado://local/a1", [{ wmClass: "brex", address: "0xbeef" }], false])
+      }, 4000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "copyisolate") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("ok")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+        extraWidget = makeWidgetOn(root.service)
+      }, () => root.service !== null && root.service.condition === "ok"
+        && root.widget !== null && root.extraWidget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+        buttonOf(root.extraWidget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && root.extraWidget.opened
+        && contentOf(root.widget) !== null && contentOf(root.extraWidget) !== null, () => {
+        var c1 = contentOf(root.widget)
+        c1.setCursor("recado://local/a1")
+        c1.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1", () => {
+        check("a copy line shows only in the panel that copied",
+          [contentOf(root.widget).jumpFailureText, contentOf(root.extraWidget).jumpFailureText,
+            contentOf(root.extraWidget).jumpFailureLabel.visible],
+          ["Copied recado://local/a1", "", false])
+        var c2 = contentOf(root.extraWidget)
+        c2.setCursor("recado://local/a2")
+        c2.textKey("y", 0)
+      }, 4000)
+      step(() => {}, () => contentOf(root.extraWidget).jumpFailureText === "Copied recado://local/a2", () => {
+        check("copy lines of two panels stay apart",
+          [contentOf(root.widget).jumpFailureText, contentOf(root.extraWidget).jumpFailureText],
+          ["Copied recado://local/a1", "Copied recado://local/a2"])
+        contentOf(root.extraWidget).closeRequested()
+      }, 4000)
+      step(() => {}, () => !root.extraWidget.opened, () => {
+        check("closing another panel leaves a copied line alone",
+          contentOf(root.widget).jumpFailureText, "Copied recado://local/a1")
+        contentOf(root.widget).closeRequested()
+      })
+      step(() => {}, () => !root.widget.opened, () =>
+        check("closing the copied panel clears its line",
+          [root.service.noticeKindFor(root.widget), root.service.noticeKindFor(root.extraWidget)], ["", ""]))
       step(() => root.stopCurrent(), () => true)
       return
     }
@@ -1610,7 +1922,27 @@ ShellRoot {
             rowText(root.widget, "recado://local/a5", "tagLabel")],
           [["ocupado", "esperando", "preguntando", "inactivo", "compacting", "ocupado"],
             "@box Subagente"])
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
       })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copiado recado://local/a1", () => {
+        var c = contentOf(root.widget)
+        check("the copied line speaks Spanish", c.jumpFailureText, "Copiado recado://local/a1")
+        c.setCursor("recado://local/a2")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "recado no dio ninguna dirección upstream para este agente", () => {
+        var c = contentOf(root.widget)
+        check("a local agent without upstream says why in Spanish",
+          c.jumpFailureText, "recado no dio ninguna dirección upstream para este agente")
+        c.setCursor("recado://rpi/r1")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "las direcciones upstream son solo para los agentes de este equipo", () => {
+        check("the upstream Machine reason speaks Spanish",
+          contentOf(root.widget).jumpFailureText,
+          "las direcciones upstream son solo para los agentes de este equipo")
+      }, 4000)
       step(() => root.stopCurrent(), () => true)
       return
     }

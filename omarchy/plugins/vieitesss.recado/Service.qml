@@ -79,6 +79,14 @@ Scope {
   // the panel that asked, until that panel's next key, click or close.
   property var notices: []
   property int noticeRevision: 0
+  // Copies text through wl-copy, as Omarchy's own plugins do. The text is the
+  // last argument, never part of a shell string. Tests replace the command.
+  property string copyCommand: "wl-copy"
+  property int copyToken: 0
+  property bool copyPending: false
+  property bool copyStarted: false
+  property var copyOwner: null
+  property string copyTarget: ""
   property int jumpToken: 0
   property int windowToken: 0
   property string windowBaseline: ""
@@ -173,9 +181,50 @@ Scope {
     setNotice(owner, kind, detail)
   }
 
+  function cancelCopy(owner) {
+    if (!copyPending) return
+    if (owner !== undefined && owner !== null && copyOwner !== owner) return
+    copyToken++
+    copyPending = false
+    copyStarted = false
+    copyOwner = null
+    copyTarget = ""
+  }
+
+  function copyText(text, owner) {
+    var target = String(text === undefined || text === null ? "" : text)
+    if (target === "") return
+    if (owner === undefined) clearJumpFailure()
+    else clearJumpFailure(owner)
+    copyToken++
+    var token = copyToken
+    copyOwner = owner === undefined ? null : owner
+    copyTarget = target
+    copyPending = true
+    copyStarted = false
+    copyProcess.token = token
+    if (copyProcess.running) copyProcess.running = false
+    copyProcess.command = [copyCommand, "--", target]
+    copyProcess.running = true
+  }
+
+  function copyEnded(token, ok) {
+    if (!copyPending || token !== copyToken) return
+    copyPending = false
+    copyStarted = false
+    var owner = copyOwner
+    var target = copyTarget
+    copyOwner = null
+    copyTarget = ""
+    if (ok) setNotice(owner, "copied", target)
+    else setNotice(owner, "copy-failed", "")
+  }
+
   function clearJumpFailure(owner) {
     var all = owner === undefined
     var key = owner === undefined ? null : owner
+    if (all) cancelCopy()
+    else cancelCopy(owner)
     var next = []
     var changed = false
     for (var i = 0; i < notices.length; i++) {
@@ -357,11 +406,28 @@ Scope {
     jumpSucceeded(owner)
   }
 
+  function brexWindowCount() {
+    var windows = listWindows()
+    var count = 0
+    for (var i = 0; i < windows.length; i++) {
+      var win = windows[i]
+      if (win.wmClass !== "brex") continue
+      if (/^0x[0-9a-f]+$/i.test(win.address)) count++
+    }
+    return count
+  }
+
   function beginWindowSelection(token) {
     if (!jumping || token !== jumpToken) return
     windowToken = token
     if (typeof windowList === "function"
         || (windowList !== null && windowList !== undefined)) {
+      finishJump(token)
+      return
+    }
+    // One brex window needs no fresh focus order. Quickshell does not signal
+    // an unchanged refresh answer, so other counts still wait for the bound.
+    if (brexWindowCount() === 1) {
       finishJump(token)
       return
     }
@@ -460,6 +526,7 @@ Scope {
       address: boundedText(raw.address, "agent address"),
       depth: nonNegative(raw.depth, "agent depth")
     }
+    if (raw.upstream !== undefined) agent.upstream = boundedText(raw.upstream, "agent upstream")
     if (raw.state !== undefined) agent.state = boundedText(raw.state, "agent state")
     if (raw.name !== undefined) agent.name = boundedText(raw.name, "agent name")
     if (raw.dir !== undefined) agent.dir = boundedText(raw.dir, "agent dir")
@@ -550,6 +617,7 @@ Scope {
     active = false
     cancelJump()
     if (stream.running) stream.signal(9)
+    if (copyProcess.running) copyProcess.running = false
   }
 
   Process {
@@ -575,6 +643,23 @@ Scope {
     interval: root.silentLimit
     repeat: false
     onTriggered: root.fail("silent", true)
+  }
+
+  Process {
+    id: copyProcess
+    property int token: 0
+    onStarted: if (copyProcess.token === root.copyToken) root.copyStarted = true
+    onExited: function(exitCode) {
+      var token = copyProcess.token
+      Qt.callLater(function() { root.copyEnded(token, exitCode === 0) })
+    }
+    onRunningChanged: {
+      if (!running && root.copyPending && !root.copyStarted
+          && copyProcess.token === root.copyToken) {
+        var token = copyProcess.token
+        Qt.callLater(function() { root.copyEnded(token, false) })
+      }
+    }
   }
 
   Process {

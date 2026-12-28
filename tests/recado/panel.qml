@@ -108,7 +108,9 @@ ShellRoot {
     { id: "failing", condition: "error", error: "ended", waiting: 0, asking: 0, live: 0, snapshot: null },
     { id: "many", condition: "ok", waiting: 7, asking: 4, live: 18, snapshot: manySnapshot() },
     { id: "jumpfail", condition: "ok", waiting: 2, asking: 1, live: 6, snapshot: treeSnapshot(),
-      jumpFailureKind: "recado", jumpFailureDetail: "agent agent-a3 is gone" }
+      jumpFailureKind: "recado", jumpFailureDetail: "agent agent-a3 is gone" },
+    { id: "copied", condition: "ok", waiting: 2, asking: 1, live: 6, snapshot: treeSnapshot(),
+      jumpFailureKind: "copied", jumpFailureDetail: "recado://local/a1" }
   ]
 
   component FakeService: QtObject {

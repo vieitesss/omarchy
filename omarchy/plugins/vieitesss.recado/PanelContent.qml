@@ -119,10 +119,61 @@ PanelKeyCatcher {
       case "no-window": return strings.t("jump.noWindow")
       case "failed": return strings.t("jump.failed")
       case "recado": return clean(root.noticeDetailText)
+      case "copied": return strings.t("copy.copied").arg(clean(root.noticeDetailText))
+      case "upstream-remote": return strings.t("copy.upstreamRemote")
+      case "upstream-none": return strings.t("copy.upstreamNone")
+      case "copy-failed": return strings.t("copy.failed")
       default: return ""
     }
   }
   readonly property string jumpFailureText: jumpFailureMessage()
+  readonly property bool noticeIsCopy: root.noticeKindText === "copied"
+
+  function entryForAddress(address) {
+    for (var i = 0; i < entries.count; i++) {
+      var row = entries.get(i)
+      if (row && row.kind === "agent" && row.address === address) return row
+    }
+    return null
+  }
+
+  function showNotice(kind, detail) {
+    if (!root.service || typeof root.service.showNotice !== "function") return
+    root.service.showNotice(root.widget, kind, detail || "")
+  }
+
+  function copyText(target) {
+    if (!root.service || typeof root.service.copyText !== "function") return
+    root.service.copyText(target, root.widget)
+  }
+
+  function copyAddress(address) {
+    var row = root.entryForAddress(address === undefined ? root.cursor : address)
+    if (!row) return
+    var target = row.agentAddress !== undefined ? row.agentAddress : row.address
+    if (target === "") return
+    root.copyText(target)
+  }
+
+  function copyUpstream(address) {
+    var row = root.entryForAddress(address === undefined ? root.cursor : address)
+    if (!row) return
+    if (!row.machineLocal) {
+      root.showNotice("upstream-remote", "")
+      return
+    }
+    if (!row.agentUpstream) {
+      root.showNotice("upstream-none", "")
+      return
+    }
+    root.copyText(row.agentUpstream)
+  }
+
+  function copyCursor(upstream) {
+    if (root.cursor === "") return
+    if (upstream) root.copyUpstream(root.cursor)
+    else root.copyAddress(root.cursor)
+  }
 
   function activateCursor() {
     if (!root.service || typeof root.service.jump !== "function") return
@@ -156,7 +207,11 @@ PanelKeyCatcher {
     root.clearJumpFailure()
     if (root.widget && typeof root.widget.switchPanel === "function") root.widget.switchPanel(direction)
   }
-  onTextKey: function(text, modifiers) { root.clearJumpFailure() }
+  onTextKey: function(text, modifiers) {
+    root.clearJumpFailure()
+    if (text !== "y" && text !== "Y") return
+    root.copyCursor(text === "Y" || ((modifiers || 0) & Qt.ShiftModifier) !== 0)
+  }
   onDeleteRequested: root.clearJumpFailure()
 
   FontMetrics {
@@ -181,8 +236,8 @@ PanelKeyCatcher {
   readonly property var shape: ({
     key: "", kind: "", entryHeight: 0,
     machineName: "", machineStatus: "", machineError: "", machineAsOf: "", machineLocal: false, stale: false,
-    address: "", depth: 0, agentState: "", agentWaiting: false, agentDir: "", agentHarness: "",
-    agentModel: "", agentSince: "", agentMachineTag: "", agentSubagent: false
+    address: "", agentAddress: "", agentUpstream: "", depth: 0, agentState: "", agentWaiting: false,
+    agentDir: "", agentHarness: "", agentModel: "", agentSince: "", agentMachineTag: "", agentSubagent: false
   })
 
   function normalise(row) {
@@ -325,13 +380,17 @@ PanelKeyCatcher {
       }
       for (var a = 0; a < agents.length; a++) {
         var agent = agents[a] || {}
+        var rawAddress = typeof agent.address === "string" ? agent.address : ""
+        var rawUpstream = typeof agent.upstream === "string" ? agent.upstream : ""
         // An agent with no address is selected by its id, never by "".
-        var address = clean(agent.address) || clean(agent.id) || String(a)
+        var address = clean(rawAddress) || clean(agent.id) || String(a)
         out.push(Object.assign({
           key: "a:" + address,
           kind: "agent",
           entryHeight: root.rowHeight,
           address: address,
+          agentAddress: rawAddress,
+          agentUpstream: rawUpstream,
           depth: typeof agent.depth === "number" && isFinite(agent.depth) && agent.depth > 0 ? Math.floor(agent.depth) : 0,
           agentState: clean(agent.state),
           agentWaiting: agent.waiting === true,
@@ -564,7 +623,7 @@ PanelKeyCatcher {
     elide: root.mirrored ? Text.ElideLeft : Text.ElideRight
     text: root.jumpFailureText
     horizontalAlignment: root.mirrored ? Text.AlignRight : Text.AlignLeft
-    color: Commons.Color.urgent
+    color: root.noticeIsCopy ? Commons.Color.popups.text : Commons.Color.urgent
     font.family: Style.font.family
     font.pixelSize: Style.font.body
   }
@@ -806,15 +865,17 @@ PanelKeyCatcher {
           }
         }
 
-        MouseArea {
+        RowMouse {
           objectName: "agentMouse"
           anchors.fill: parent
-          acceptedButtons: Qt.LeftButton
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onPositionChanged: root.setCursor(entryRow.entryAddress)
-          onClicked: {
+          onPositionChanged: function(mouse) { root.setCursor(entryRow.entryAddress) }
+          onClicked: function(mouse) {
             root.clearJumpFailure()
+            if (mouse && mouse.button === Qt.RightButton) {
+              root.setCursor(entryRow.entryAddress)
+              root.copyAddress(entryRow.entryAddress)
+              return
+            }
             if (root.service && root.service.jumping) return
             root.setCursor(entryRow.entryAddress)
             root.activateCursor()
