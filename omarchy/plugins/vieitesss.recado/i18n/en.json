@@ -1,0 +1,10 @@
+{
+  "title": "Recado",
+  "connecting": "Connecting to recado…",
+  "tooltip": "%1 waiting · %2 asking · %3 live",
+  "reason.missing": "recado is not installed",
+  "reason.old": "recado is too old for the stream",
+  "reason.invalid": "recado printed a line that could not be read",
+  "reason.ended": "recado stopped",
+  "reason.silent": "recado stopped answering"
+}

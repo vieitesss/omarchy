@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Tests the recado plugin against a fake recado: no real shell or recado is
+# needed. Give a folder to also save pictures of the bar widget there, in every
+# state; that needs ImageMagick.
+set -uo pipefail
+
+repo_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+work_root=$(mktemp -d "${TMPDIR:-/tmp}/omarchy-recado-test.XXXXXX") || exit 1
+trap 'rm -rf "$work_root"' EXIT
+failed=0
+
+mkdir -p "$work_root/bin" "$work_root/nobin" "$work_root/config" "$work_root/home-main" \
+    "$work_root/home-missing" "$work_root/home-local" "$work_root/run"
+chmod 700 "$work_root/run"
+cp -- "$repo_root/tests/recado/driver.qml" "$work_root/config/shell.qml"
+ln -s /usr/share/omarchy/shell/Commons "$work_root/config/Commons"
+mkdir "$work_root/config/Ui"
+ln -s /usr/share/omarchy/shell/Ui/* "$work_root/config/Ui/"
+
+# Prints sample stream lines from the fake directory. The mode says how this
+# stream behaves; normal mode reprints the snapshot whenever the file changes
+# and records the lines written to its stdin. It ignores TERM so the plugin has
+# to kill a stopped stream.
+cat > "$work_root/recado" <<'FAKE'
+#!/bin/bash
+trap '' TERM
+fake=${FAKE_DIR:?}
+printf '%s %s %s\n' "$EPOCHREALTIME" "$$" "$*" >> "$fake/starts"
+echo "$$" >> "$fake/pids"
+mode=$(<"$fake/mode")
+print_snapshot() {
+    if [ -s "$fake/snapshot" ]; then printf '%s\n' "$(<"$fake/snapshot")"; fi
+}
+case "$mode" in
+    silent)
+        while :; do sleep 0.05; done ;;
+    old)
+        exit 2 ;;
+    ends)
+        exit 0 ;;
+    garbage)
+        printf 'not a snapshot\n'
+        while :; do sleep 0.05; done ;;
+    snapshot-garbage)
+        print_snapshot
+        sleep 0.1
+        printf 'not a snapshot\n'
+        while :; do sleep 0.05; done ;;
+    snapshot-exit)
+        print_snapshot
+        sleep 0.1
+        exit 0 ;;
+    oversize)
+        printf '%s\n' "$(<"$fake/oversize")" ;;
+esac
+last=""
+while :; do
+    if [ -s "$fake/snapshot" ]; then
+        cur=$(<"$fake/snapshot")
+        if [[ $cur != "$last" ]]; then
+            printf '%s\n' "$cur"
+            last=$cur
+        fi
+    fi
+    if IFS= read -r -t 0.02 line; then
+        printf '%s\n' "$line" >> "$fake/input"
+    else
+        sleep 0.02
+    fi
+done
+FAKE
+chmod +x "$work_root/recado"
+cp -- "$work_root/recado" "$work_root/bin/recado"
+mkdir -p "$work_root/home-local/.local/bin"
+cp -- "$work_root/recado" "$work_root/home-local/.local/bin/recado"
+
+# The plugin finds only the tools the shell's command and the fake need.
+for dir in "$work_root/bin" "$work_root/nobin"; do
+    for tool in bash cat chmod env head ln mkdir rm sleep timeout quickshell; do
+        ln -s "$(type -P "$tool")" "$dir/$tool"
+    done
+done
+
+run_driver() {
+    local scenario=$1 home=$2 path=$3 fake=$4
+    mkdir -p "$fake"
+    head -c 1048600 /dev/zero | tr '\0' x > "$fake/oversize"
+    env -u WAYLAND_DISPLAY -u XDG_STATE_HOME LC_NUMERIC=C \
+        HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
+        PATH="$path" FAKE_DIR="$fake" PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado" \
+        RECADO_SCENARIO="$scenario" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        timeout 90 quickshell -p "$work_root/config" --no-color 2>&1
+}
+
+run_case() {
+    local scenario=$1 home=$2 path=$3 fake=$4 output
+    output=$(run_driver "$scenario" "$home" "$path" "$fake")
+    printf '%s\n' "$output" | sed -n 's/^.*qml: \(\(not \)\{0,1\}ok - .*\)$/\1/p'
+    if ! grep -q 'driver finished' <<< "$output" || grep -q 'not ok - ' <<< "$output" \
+        || grep -F "$repo_root/omarchy/plugins/vieitesss.recado" <<< "$output" | grep -qE 'WARN|ERROR'; then
+        printf '%s\n' "$output" >&2
+        failed=1
+    fi
+    return 0
+}
+
+run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
+run_case localbin "$work_root/home-local" "$work_root/nobin" "$work_root/fake-local"
+run_case missing "$work_root/home-missing" "$work_root/nobin" "$work_root/fake-missing"
+
+# Every stream process the fake started, including the one left up when the
+# driver exited, must be gone once the shell has ended.
+alive() {
+    local pid=$1
+    [ -d "/proc/$pid" ] || return 1
+    local stat
+    read -r stat < "/proc/$pid/stat" 2>/dev/null || return 1
+    stat=${stat##*) }
+    [ "${stat%% *}" != Z ]
+}
+
+left=0
+if [ -f "$work_root/fake-main/pids" ]; then
+    while IFS= read -r pid; do
+        [ -n "$pid" ] || continue
+        deadline=$((SECONDS + 3))
+        while alive "$pid" && [ "$SECONDS" -lt "$deadline" ]; do sleep 0.05; done
+        if alive "$pid"; then
+            echo "not ok - a stream process is still running after the shell ended: $pid"
+            left=1
+        fi
+    done < "$work_root/fake-main/pids"
+fi
+if [ "$left" -eq 0 ]; then
+    echo "ok - no stream process is left running after the shell ends"
+else
+    failed=1
+fi
+
+# Omarchy's default font. Other Nerd Fonts, from version 3, have the same glyphs.
+glyphs=$(grep -oP '[\x{F0000}-\x{FFFFD}]' "$repo_root/omarchy/plugins/vieitesss.recado/BarWidget.qml" | sort -u)
+missing=$(while read -r glyph; do
+    [ -n "$glyph" ] || continue
+    code=$(printf '%x' "'$glyph")
+    fc-list ":family=JetBrainsMono Nerd Font:charset=$code" family | grep -q . || echo "$code"
+done <<< "$glyphs")
+if [ -n "$glyphs" ] && [ -z "$missing" ]; then
+    echo "ok - every glyph of the bar widget is in JetBrainsMono Nerd Font"
+else
+    printf 'not ok - every glyph of the bar widget is in JetBrainsMono Nerd Font\n  missing: %s\n' "$missing"
+    failed=1
+fi
+
+# The folder argument saves a picture of the widget in every state.
+if [ $# -gt 0 ]; then
+    mkdir -p "$1"
+    cp -- "$repo_root/tests/recado/icons.qml" "$work_root/config/shell.qml"
+    mkdir -p "$work_root/pictures"
+    for theme in tokyo-night catppuccin-latte; do
+        home=$(mktemp -d "$work_root/XXXXXX")
+        mkdir -p "$home/.local/state/omarchy/current/theme"
+        cp -- "/usr/share/omarchy/themes/$theme/colors.toml" "$home/.local/state/omarchy/current/theme/"
+        env -u WAYLAND_DISPLAY -u XDG_STATE_HOME -u XDG_CONFIG_HOME LC_NUMERIC=C \
+            HOME="$home" XDG_RUNTIME_DIR="$work_root/run" \
+            PLUGIN_DIR="$repo_root/omarchy/plugins/vieitesss.recado" PICTURE="$work_root/pictures/$theme.png" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            timeout 60 quickshell -p "$work_root/config" --no-color > "$work_root/pictures/$theme.log" 2>&1 \
+            || { cat "$work_root/pictures/$theme.log" >&2; failed=1; }
+    done
+    if magick \( "$work_root/pictures/tokyo-night.png" "$work_root/pictures/catppuccin-latte.png" +append \) \
+        "$1/recado-icons.png"; then
+        echo "ok - saved $1/recado-icons.png"
+    else
+        echo "not ok - could not save pictures in $1"
+        failed=1
+    fi
+fi
+
+[ "$failed" -eq 0 ] && echo "recado tests passed"
+exit "$failed"

@@ -1,0 +1,10 @@
+{
+  "title": "Recado",
+  "connecting": "Conectando con recado…",
+  "tooltip": "%1 esperando · %2 preguntando · %3 activos",
+  "reason.missing": "recado no está instalado",
+  "reason.old": "recado es demasiado antiguo para el flujo",
+  "reason.invalid": "recado imprimió una línea que no se pudo leer",
+  "reason.ended": "recado se detuvo",
+  "reason.silent": "recado dejó de responder"
+}
