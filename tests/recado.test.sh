@@ -173,6 +173,7 @@ if [ "$mode" = "fail" ]; then
     exit 1
 fi
 if [ "$mode" = "hang" ]; then
+    trap '' TERM
     exec sleep 30
 fi
 print_id=0
