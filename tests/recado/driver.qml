@@ -830,6 +830,41 @@ ShellRoot {
       return
     }
 
+    if (root.scenario === "brex") {
+      root.fakeWindows = [
+        { "class": "firefox", address: "0x1", focusOrder: 0 },
+        { "class": "brex", address: "0xbeef", focusOrder: 2 },
+        { "class": "brex", address: "0xcafe", focusOrder: 1 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("ok")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping
+        && !root.widget.opened, () => {
+        check("a jump raises the most recently focused brex window", root.raised,
+          [{ wmClass: "brex", address: "0xcafe" }])
+      }, 4000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "jumpmulti") {
       root.fakeWindows = [
         { "class": "firefox", address: "0x1", focusOrder: 0 },
