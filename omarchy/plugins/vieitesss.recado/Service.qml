@@ -100,10 +100,10 @@ Scope {
       id: boundedText(raw.id, "agent id"),
       address: boundedText(raw.address, "agent address"),
       depth: nonNegative(raw.depth, "agent depth"),
-      state: boundedText(raw.state, "agent state"),
-      dir: boundedText(raw.dir, "agent dir")
+      state: boundedText(raw.state, "agent state")
     }
     if (raw.name !== undefined) agent.name = boundedText(raw.name, "agent name")
+    if (raw.dir !== undefined) agent.dir = boundedText(raw.dir, "agent dir")
     if (raw.waiting !== undefined) agent.waiting = boolean(raw.waiting, "agent waiting")
     if (raw.subagent !== undefined) agent.subagent = boolean(raw.subagent, "agent subagent")
     if (raw.machine !== undefined) agent.machine = boundedText(raw.machine, "agent machine")

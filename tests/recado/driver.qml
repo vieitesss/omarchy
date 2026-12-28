@@ -422,6 +422,22 @@ ShellRoot {
       check("the snapshot keeps stream text unrendered for the panel",
         root.service.snapshot.machines[0].name, "<img src=\"https://example.invalid/x\">")
     })
+    step(() => {
+      writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "bare", address: "recado://local/bare", depth: 0, state: "busy" }
+        ] }]
+      }))
+    }, () => root.service.condition === "ok" && root.service.snapshot.machines[0].agents[0].id === "bare", () => {
+      var bare = root.service.snapshot.machines[0].agents[0]
+      check("an agent with only id, address, depth and state is accepted",
+        [root.service.condition, root.service.error], ["ok", ""])
+      check("it is counted and kept", [root.service.live, root.service.waiting, root.service.asking], [1, 0, 0])
+      check("its known fields are kept and the missing ones stay out",
+        [bare.id, bare.address, bare.depth, bare.state, bare.dir === undefined, bare.name === undefined],
+        ["bare", "recado://local/bare", 0, "busy", true, true])
+    })
     step(() => root.stopCurrent(), () => true)
 
     // A line over 1 MB is ignored and the stream keeps running.
