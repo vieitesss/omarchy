@@ -26,6 +26,37 @@ cat > "$work_root/recado" <<'FAKE'
 #!/bin/bash
 trap '' TERM
 fake=${FAKE_DIR:?}
+if [ "$1" = "focus" ]; then
+    printf 'run' >> "$fake/focuses"
+    for arg in "$@"; do printf '|%s' "$arg" >> "$fake/focuses"; done
+    printf '\n' >> "$fake/focuses"
+    echo "$$" >> "$fake/focus-pids"
+    if [ -s "$fake/focus-mode" ]; then fmode=$(<"$fake/focus-mode"); else fmode=ok; fi
+    case "$fmode" in
+        ok)
+            printf 'focused %s\n' "$2"
+            exit 0 ;;
+        gone)
+            printf 'recado: agent %s is gone\n' "$2" >&2
+            exit 1 ;;
+        remote)
+            printf 'recado: agent %s is on Machine rpi; recado cannot show agents of other Machines yet\n' "$2" >&2
+            exit 1 ;;
+        multiline)
+            printf 'recado: first line\nsecond line\n' >&2
+            exit 1 ;;
+        empty)
+            exit 1 ;;
+        slow)
+            while :; do sleep 0.05; done ;;
+        late)
+            sleep 0.3
+            printf 'focused %s\n' "$2"
+            exit 0 ;;
+        *)
+            exit 1 ;;
+    esac
+fi
 printf '%s %s %s\n' "$EPOCHREALTIME" "$$" "$*" >> "$fake/starts"
 echo "$$" >> "$fake/pids"
 mode=$(<"$fake/mode")
@@ -110,6 +141,8 @@ printf 'ar\n' > "$work_root/lang-ar"
 printf 'es\n' > "$work_root/lang-es"
 run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
 run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
+run_case jump "$work_root/home-main" "$work_root/bin" "$work_root/fake-jump"
+run_case jumpmissing "$work_root/home-missing" "$work_root/nobin" "$work_root/fake-jumpmissing"
 run_case spanish "$work_root/home-main" "$work_root/bin" "$work_root/fake-spanish" "$work_root/lang-es"
 run_case mirror "$work_root/home-main" "$work_root/bin" "$work_root/fake-mirror" "$work_root/lang-ar"
 run_case localbin "$work_root/home-local" "$work_root/nobin" "$work_root/fake-local"
@@ -167,6 +200,26 @@ else
     failed=1
 fi
 
+if grep -Fq 'o.rebind("SUPER + CTRL + A", "Recado", { panel = "vieitesss.recado" })' \
+        "$repo_root/hypr/bindings.lua" \
+    && grep -Fq 'o.rebind("SUPER + ALT + A", "Audio", { panel = "omarchy.audio" })' \
+        "$repo_root/hypr/bindings.lua"; then
+    echo "ok - Recado is on SUPER + CTRL + A and Audio moved to SUPER + ALT + A"
+else
+    echo "not ok - Recado is on SUPER + CTRL + A and Audio moved to SUPER + ALT + A"
+    failed=1
+fi
+
+battery_line=$(grep -n '^omarchy/plugins/vieitesss\.battery|' "$repo_root/manifest" | cut -d: -f1)
+recado_line=$(grep -n '^omarchy/plugins/vieitesss\.recado|~/.config/omarchy/plugins/vieitesss\.recado$' \
+    "$repo_root/manifest" | cut -d: -f1)
+if [ -n "$battery_line" ] && [ -n "$recado_line" ] && [ "$recado_line" -gt "$battery_line" ]; then
+    echo "ok - the recado plugin is in manifest after the battery plugin"
+else
+    echo "not ok - the recado plugin is in manifest after the battery plugin"
+    failed=1
+fi
+
 # The folder argument saves a picture of the widget in every state.
 if [ $# -gt 0 ]; then
     mkdir -p "$1"
@@ -206,7 +259,7 @@ if [ $# -gt 0 ]; then
             > "$work_root/panels/$theme.log" 2>&1 \
             || { cat "$work_root/panels/$theme.log" >&2; failed=1; }
     done
-    for name in tree nobody unreachable failing many; do
+    for name in tree nobody unreachable failing many jumpfail; do
         if magick \( "$work_root/panels/tokyo-night/$name.png" \
             "$work_root/panels/catppuccin-latte/$name.png" +append \) \
             "$1/recado-panel-$name.png"; then

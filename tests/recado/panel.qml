@@ -4,7 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 
 // Saves pictures of the real panel, through BarWidget.qml and PanelContent.qml,
-// for the five scenarios the brief names. PICTURE_DIR is where the PNGs go.
+// for each scenario. PICTURE_DIR is where the PNGs go.
 ShellRoot {
   id: root
 
@@ -106,7 +106,9 @@ ShellRoot {
     { id: "nobody", condition: "ok", waiting: 0, asking: 0, live: 2, snapshot: nobodySnapshot() },
     { id: "unreachable", condition: "ok", waiting: 0, asking: 0, live: 3, snapshot: unreachableSnapshot() },
     { id: "failing", condition: "error", error: "ended", waiting: 0, asking: 0, live: 0, snapshot: null },
-    { id: "many", condition: "ok", waiting: 7, asking: 4, live: 18, snapshot: manySnapshot() }
+    { id: "many", condition: "ok", waiting: 7, asking: 4, live: 18, snapshot: manySnapshot() },
+    { id: "jumpfail", condition: "ok", waiting: 2, asking: 1, live: 6, snapshot: treeSnapshot(),
+      jumpFailureKind: "recado", jumpFailureDetail: "agent agent-a3 is gone" }
   ]
 
   component FakeService: QtObject {
@@ -118,6 +120,12 @@ ShellRoot {
     property int live: 0
     property var openPanels: []
     property int remoteSeconds: 60
+    property bool jumping: false
+    property string jumpFailureKind: ""
+    property string jumpFailureDetail: ""
+    function jump(address) {}
+    function cancelJump() { jumpFailureKind = ""; jumpFailureDetail = "" }
+    function clearJumpFailure() { jumpFailureKind = ""; jumpFailureDetail = "" }
     function panelOpened(owner) { openPanels = openPanels.concat([owner]); setRemote(10) }
     function panelClosed(owner) {
       openPanels = openPanels.filter(item => item !== owner)
@@ -159,6 +167,8 @@ ShellRoot {
       waiting: paper.scenario.waiting || 0
       asking: paper.scenario.asking || 0
       live: paper.scenario.live || 0
+      jumpFailureKind: paper.scenario.jumpFailureKind || ""
+      jumpFailureDetail: paper.scenario.jumpFailureDetail || ""
     }
 
     QtObject {

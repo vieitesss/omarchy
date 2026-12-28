@@ -28,12 +28,18 @@ ShellRoot {
   property double savedNow: 0
   property double waitUntil: 0
   property int savedCount: 0
+  property var fakeWindows: []
+  property var raised: []
 
   FileView { id: modeFile; path: root.fakeDir + "/mode"; blockAllReads: true; printErrors: false }
   FileView { id: snapshotFile; path: root.fakeDir + "/snapshot"; blockAllReads: true; printErrors: false }
   FileView { id: startsFile; path: root.fakeDir + "/starts"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: pidsFile; path: root.fakeDir + "/pids"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: inputFile; path: root.fakeDir + "/input"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: focusLogFile; path: root.fakeDir + "/focuses"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: focusModeFile; path: root.fakeDir + "/focus-mode"; blockAllReads: true; printErrors: false }
+  FileView { id: focusPidsFile; path: root.fakeDir + "/focus-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: pwnedFile; path: root.fakeDir + "/pwned"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
     var same = JSON.stringify(actual) === JSON.stringify(expected)
@@ -73,6 +79,14 @@ ShellRoot {
     return all.length ? all[all.length - 1].pid : 0
   }
   function inputLines() { return lines(read(inputFile)) }
+  function focusLines() { return lines(read(focusLogFile)) }
+  function focusCount() { return focusLines().length }
+  function focusPids() { return lines(read(focusPidsFile)) }
+  function setFocusMode(mode) { writeFile(focusModeFile, mode) }
+  function fakeWindowList() { return root.fakeWindows }
+  function fakeRaiseWindow(win) {
+    root.raised = root.raised.concat([{ wmClass: win.wmClass, address: win.address }])
+  }
 
   function agent(id, state, waiting) {
     return {
@@ -406,7 +420,7 @@ ShellRoot {
       step(() => {
         writeFile(modeFile, "normal")
         writeFile(snapshotFile, panelFixtureA())
-        startService({ retryMin: 60000 })
+        startService({ retryMin: 60000, windowList: root.fakeWindowList, windowRaiser: root.fakeRaiseWindow })
         widget = makeWidget()
       }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null)
       step(() => buttonOf(root.widget).pressed(Qt.RightButton), () => true, () =>
@@ -497,15 +511,8 @@ ShellRoot {
       step(() => {
         var mouse = firstNamed(rowOf(root.widget, "recado://local/a3"), "agentMouse")
         mouse.clicked({ button: Qt.LeftButton })
-      }, () => true, () =>
+      }, () => !root.service.jumping, () =>
         check("a click on a row selects it", contentOf(root.widget).cursor, "recado://local/a3"))
-      step(() => {
-        root.savedText = contentOf(root.widget).cursor
-        root.savedCount = root.starts().length
-        contentOf(root.widget).activateRequested(0)
-      }, () => true, () => {
-        check("Enter does nothing yet", [contentOf(root.widget).cursor, root.starts().length], [root.savedText, root.savedCount])
-      })
 
       // Time in state counts up while the panel is open.
       step(() => { root.savedText = rowText(root.widget, "recado://local/a3", "ageLabel") },
@@ -815,6 +822,325 @@ ShellRoot {
         var row = rowOf(root.widget, "recado://local/nostate")
         check("an agent with no state shows -", row ? textOf(row, "stateLabel") : null, "-")
       })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "jump") {
+      root.fakeWindows = [
+        { "class": "firefox", address: "0x1", focusOrder: 0 },
+        { "class": "brex", address: "0xbeef", focusOrder: 2, workspace: "5" }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("ok")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        check("a jump may run for 15 s before it is stopped", root.service.jumpTimeLimit, 15000)
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        check("the panel starts with no selection", contentOf(root.widget).cursor, "")
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => true, () => {
+        check("Enter with nothing selected does nothing",
+          [contentOf(root.widget).cursor, root.focusCount()], ["", root.savedCount])
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a2"), "agentMouse")
+        mouse.entered()
+      })
+      step(() => {}, () => true, () => {
+        check("a hover selects a row", contentOf(root.widget).cursor, "recado://local/a2")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a3"), "agentMouse")
+        mouse.clicked({ button: Qt.LeftButton })
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
+        check("a click on a row runs recado focus with the address as one argument",
+          root.focusLines()[root.savedCount], "run|focus|recado://local/a3")
+        check("a working jump raises the brex window wherever it is",
+          root.raised, [{ wmClass: "brex", address: "0xbeef" }])
+        check("a working jump closes the panel", root.widget.opened, false)
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, 4000)
+      step(() => {}, () => root.widget.opened && contentOf(root.widget).cursor === "", () => {
+        check("reopening clears the selection", contentOf(root.widget).cursor, "")
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        check("Down selects the first agent", contentOf(root.widget).cursor, "recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && !root.widget.opened, () => {
+        check("Enter on the selected row runs recado focus",
+          root.focusLines()[root.savedCount], "run|focus|recado://local/a1")
+        check("Enter raises the window and closes the panel",
+          [root.raised, root.widget.opened], [[{ wmClass: "brex", address: "0xbeef" }], false])
+      }, 4000)
+      step(() => {
+        root.fakeWindows = [{ "class": "brex-other", address: "0x2" }]
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, () => root.widget.opened && contentOf(root.widget).cursor === "", () => {
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "no-window", () => {
+        var c = contentOf(root.widget)
+        check("with no brex window the panel stays open and says so",
+          [root.widget.opened, textOf(c, "jumpFailure"), root.raised],
+          [true, "no Rex window found", []])
+        check("the failure line is plain text and one line",
+          [c.jumpFailureLabel.textFormat === Text.PlainText,
+            c.jumpFailureLabel.text.indexOf("\n") < 0,
+            c.jumpFailureLabel.wrapMode === Text.NoWrap], [true, true, true])
+      }, 4000)
+      step(() => {
+        root.fakeWindows = [{ "class": "brex", address: "0xbeef", focusOrder: 1 }]
+        setFocusMode("gone")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a2"), "agentMouse")
+        mouse.clicked({ button: Qt.LeftButton })
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        var c = contentOf(root.widget)
+        check("a click selects the row and runs focus even when it fails",
+          [c.cursor, root.focusLines()[root.savedCount]],
+          ["recado://local/a2", "run|focus|recado://local/a2"])
+        check("a failed jump stays open with recado's reason and no prefix",
+          [root.widget.opened, textOf(c, "jumpFailure"), root.raised],
+          [true, "agent recado://local/a2 is gone", []])
+        check("the failed jump message is one plain-text line",
+          [c.jumpFailureLabel.textFormat === Text.PlainText,
+            c.jumpFailureLabel.text.indexOf("\n") < 0,
+            c.jumpFailureLabel.wrapMode === Text.NoWrap], [true, true, true])
+      }, 4000)
+      step(() => contentOf(root.widget).moveRequested(0, 1),
+        () => root.service.jumpFailureKind === "", () => {
+        var c = contentOf(root.widget)
+        check("the next key clears the failure",
+          [c.cursor, c.jumpFailureLabel.visible, c.jumpFailureLabel.text],
+          ["recado://local/a3", false, ""])
+      })
+      step(() => {
+        setFocusMode("multiline")
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        var c = contentOf(root.widget)
+        check("recado's reason is one plain line without the prefix",
+          [c.jumpFailureLabel.text, c.jumpFailureLabel.text.indexOf("\n")],
+          ["first line second line", -1])
+      }, 4000)
+      step(() => contentOf(root.widget).closeRequested(),
+        () => !root.widget.opened && root.service.jumpFailureKind === "", () => {
+        check("closing clears the failed jump message",
+          [root.widget.opened, root.service.jumpFailureKind, root.service.jumpFailureDetail], [false, "", ""])
+      })
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton), () => root.widget.opened, () => {
+        var c = contentOf(root.widget)
+        check("reopening shows no old failure",
+          [c.jumpFailureLabel.visible, c.jumpFailureLabel.text], [false, ""])
+        contentOf(root.widget).handleKey({ key: Qt.Key_End, accepted: false })
+      })
+      step(() => {
+        setFocusMode("remote")
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("a row on another Machine is passed to recado focus for its reason",
+          [root.focusLines()[root.savedCount], textOf(contentOf(root.widget), "jumpFailure")],
+          ["run|focus|recado://rpi/r1",
+            "agent recado://rpi/r1 is on Machine rpi; recado cannot show agents of other Machines yet"])
+      }, 4000)
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "gone1", address: "recado://local/gone1", depth: 0, state: "gone", dir: "~/gone" },
+          { id: "unk1", address: "recado://local/unk1", depth: 0, state: "unknown", dir: "~/unk" },
+          { id: "rem1", address: "recado://rpi/rem1", depth: 0, state: "busy", dir: "/srv/rem" }
+        ] }]
+      })), () => contentOf(root.widget).entries.count === 4, () => {
+        setFocusMode("gone")
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("a gone row is passed to recado focus for its reason",
+          [contentOf(root.widget).cursor, root.focusLines()[root.savedCount],
+            textOf(contentOf(root.widget), "jumpFailure")],
+          ["recado://local/gone1", "run|focus|recado://local/gone1",
+            "agent recado://local/gone1 is gone"])
+      }, 4000)
+      step(() => contentOf(root.widget).moveRequested(0, 1),
+        () => contentOf(root.widget).cursor === "recado://local/unk1", () => {
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("an unknown row is passed to recado focus for its reason",
+          [contentOf(root.widget).cursor, root.focusLines()[root.savedCount]],
+          ["recado://local/unk1", "run|focus|recado://local/unk1"])
+      }, 4000)
+      step(() => {
+        var injected = "recado://local/x;echo${IFS}pwned>" + root.fakeDir + "/pwned"
+        root.savedText = injected
+        writeFile(snapshotFile, JSON.stringify({
+          v: 1, waiting: 0, asking: 0,
+          machines: [{ name: "local", status: "ok", agents: [
+            { id: "spaced", address: "recado://local/space case", depth: 0, state: "idle", dir: "~/space" },
+            { id: "inject", address: injected, depth: 0, state: "idle", dir: "~/inject" }
+          ] }]
+        }))
+      }, () => contentOf(root.widget).entries.count === 3, () => {
+        setFocusMode("gone")
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("an address with a space arrives as one argument",
+          root.focusLines()[root.savedCount], "run|focus|recado://local/space case")
+      }, 4000)
+      step(() => contentOf(root.widget).moveRequested(0, 1),
+        () => contentOf(root.widget).cursor === root.savedText, () => {
+        root.savedCount = root.focusCount()
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumpFailureKind === "recado", () => {
+        check("an address never goes through a shell string",
+          [root.focusLines()[root.savedCount], read(pwnedFile)],
+          ["run|focus|" + root.savedText, ""])
+      }, 4000)
+      step(() => writeFile(snapshotFile, panelFixtureA()),
+        () => contentOf(root.widget).entries.count === 8, () => {
+        root.service.jumpTimeLimit = 2500
+        root.fakeWindows = [{ "class": "brex", address: "0xbeef", focusOrder: 1 }]
+        setFocusMode("slow")
+        contentOf(root.widget).handleKey({ key: Qt.Key_Home, accepted: false })
+        check("Home selects the first row before a slow jump",
+          contentOf(root.widget).cursor, "recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        var c = contentOf(root.widget)
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        c.activateRequested(0)
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a3"), "agentMouse")
+        mouse.clicked({ button: Qt.LeftButton })
+        check("another Enter or click while a jump runs starts no second focus",
+          [root.focusCount(), c.cursor], [root.savedCount + 1, "recado://local/a1"])
+        c.moveRequested(0, 1)
+        check("the panel stays usable while a jump runs",
+          [root.widget.opened, c.cursor], [true, "recado://local/a2"])
+      }, 4000)
+      step(() => contentOf(root.widget).closeRequested(),
+        () => !root.widget.opened && !root.service.jumping, () =>
+        check("closing the panel cancels the running jump",
+          [root.service.jumping, root.service.jumpFailureKind], [false, ""]))
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("closing the panel during a jump leaves no process behind", probe.alive, false))
+      step(() => { root.waitUntil = Date.now() + 200 }, () => Date.now() >= root.waitUntil, () =>
+        check("a cancelled jump raises no window", root.raised, []), 2000)
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton),
+        () => root.widget.opened && contentOf(root.widget).cursor === "", () => {
+        setFocusMode("late")
+        root.service.jumpTimeLimit = 2500
+        contentOf(root.widget).handleKey({ key: Qt.Key_Home, accepted: false })
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        contentOf(root.widget).closeRequested()
+      }, 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("closing the panel stops a late jump process", probe.alive, false))
+      step(() => { root.waitUntil = Date.now() + 900 }, () => Date.now() >= root.waitUntil, () =>
+        check("a late result neither reopens the panel nor raises a window",
+          [root.widget.opened, root.raised, root.service.jumping, root.service.jumpFailureKind],
+          [false, [], false, ""]), 3000)
+      step(() => buttonOf(root.widget).pressed(Qt.LeftButton),
+        () => root.widget.opened && contentOf(root.widget).cursor === "", () => {
+        setFocusMode("slow")
+        root.service.jumpTimeLimit = 800
+        contentOf(root.widget).handleKey({ key: Qt.Key_Home, accepted: false })
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+      }, 4000)
+      step(() => {}, () => root.service.jumpFailureKind === "timeout" && !root.service.jumping, () => {
+        var c = contentOf(root.widget)
+        check("a jump past its time limit is stopped and counts as failed",
+          [root.widget.opened, textOf(c, "jumpFailure"), root.raised, root.focusCount()],
+          [true, "recado took too long", [], root.savedCount + 1])
+      }, 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("a timed out jump leaves no process behind", probe.alive, false))
+      step(() => {
+        setFocusMode("slow")
+        root.service.jumpTimeLimit = 2500
+        root.savedCount = root.focusCount()
+        root.raised = []
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        root.stopCurrent()
+      }, 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("destroying the plugin during a jump leaves no process behind", probe.alive, false))
+      step(() => { root.waitUntil = Date.now() + 300 }, () => Date.now() >= root.waitUntil, () =>
+        check("a destroyed plugin raises no late window", root.raised, []), 2000)
+      return
+    }
+
+    if (root.scenario === "jumpmissing") {
+      step(() => {
+        startService({ retryMin: 60000 })
+      }, () => root.service !== null && root.service.condition === "error" && root.service.error === "missing", () => {
+        root.service.snapshot = {
+          v: 1, waiting: 1, asking: 0,
+          machines: [{ name: "local", status: "ok", agents: [
+            { id: "a1", address: "recado://local/a1", depth: 0, state: "idle", waiting: true, dir: "~/x" }
+          ] }]
+        }
+      }, 4000)
+      step(() => {
+        widget = makeWidget()
+      }, () => root.widget !== null && root.service.condition === "ok", () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && contentOf(root.widget).entries.count === 2, () => {
+        contentOf(root.widget).moveRequested(0, 1)
+      })
+      step(() => {
+        contentOf(root.widget).activateRequested(0)
+      }, () => root.service.jumpFailureKind === "missing", () => {
+        var c = contentOf(root.widget)
+        check("a missing recado gives the same reason as the icon",
+          [textOf(c, "jumpFailure"), root.widget.opened], ["recado is not installed", true])
+      }, 4000)
       step(() => root.stopCurrent(), () => true)
       return
     }

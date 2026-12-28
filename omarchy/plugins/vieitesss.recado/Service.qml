@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 
 // Runs `recado agents --watch --json` and keeps its last good snapshot. One
@@ -51,6 +52,33 @@ Scope {
   // 10 s while one is open, and goes back to 60 s only once all are closed.
   property var openPanels: []
 
+  // Jumping to an agent in Rex. The command and the window raising are
+  // replaceable in tests. The address is passed as $1, never in the shell
+  // string.
+  property string focusLauncher:
+    'if p=$(command -v recado); then :; ' +
+    'elif [ -x "$HOME/.local/bin/recado" ]; then p="$HOME/.local/bin/recado"; ' +
+    'else exit 127; fi; ' +
+    'exec /usr/bin/setpriv --pdeathsig KILL "$p" focus "$1"'
+  // Milliseconds a jump may run before it is stopped and counts as failed.
+  property int jumpTimeLimit: 15000
+  // Tests supply a function returning windows, or an array, and a function
+  // that raises one: both replace the Hyprland lookup and dispatch.
+  property var windowList: null
+  property var windowRaiser: null
+
+  property bool jumping: false
+  // Empty, or why the last jump failed: recado, missing, timeout, no-window,
+  // failed. jumpFailureDetail carries recado's reason for "recado".
+  property string jumpFailureKind: ""
+  property string jumpFailureDetail: ""
+  property int jumpToken: 0
+  property bool jumpTimedOut: false
+  property string jumpOutText: ""
+  property string jumpErrText: ""
+
+  signal jumpSucceeded()
+
   readonly property string launcher:
     'if p=$(command -v recado); then :; ' +
     'elif [ -x "$HOME/.local/bin/recado" ]; then p="$HOME/.local/bin/recado"; ' +
@@ -100,6 +128,158 @@ Scope {
     next.splice(index, 1)
     openPanels = next
     if (next.length === 0) setRemote(60)
+  }
+
+  function clearJumpFailure() {
+    jumpFailureKind = ""
+    jumpFailureDetail = ""
+  }
+
+  function failJump(kind, detail) {
+    jumpTimer.stop()
+    jumping = false
+    jumpFailureKind = kind
+    jumpFailureDetail = detail || ""
+  }
+
+  function jump(address) {
+    if (jumping) return
+    var target = String(address || "")
+    if (target === "" || jumpProcess.running) return
+    clearJumpFailure()
+    jumpToken++
+    jumpTimedOut = false
+    jumpOutText = ""
+    jumpErrText = ""
+    jumping = true
+    jumpTimer.interval = Math.max(1, jumpTimeLimit)
+    jumpTimer.restart()
+    jumpProcess.token = jumpToken
+    jumpProcess.command = ["/bin/sh", "-c", focusLauncher, "recado-focus", target]
+    jumpProcess.running = true
+  }
+
+  function cancelJump() {
+    jumpToken++
+    jumpTimer.stop()
+    jumpTimedOut = false
+    if (jumpProcess.running) jumpProcess.signal(9)
+    jumping = false
+    clearJumpFailure()
+  }
+
+  function timeoutJump() {
+    if (!jumping) return
+    jumpTimedOut = true
+    jumpTimer.stop()
+    if (jumpProcess.running) jumpProcess.signal(9)
+    else {
+      jumpToken++
+      jumpTimedOut = false
+      failJump("timeout", "")
+    }
+  }
+
+  function jumpReason(stderr, stdout) {
+    var raw = String(stderr || "")
+    if (raw.trim() === "") raw = String(stdout || "")
+    var text = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim()
+    if (text.indexOf("recado:") === 0) text = text.slice(7).replace(/^\s+/, "")
+    return text
+  }
+
+  function jumpExited(token, exitCode, stdout, stderr) {
+    if (!jumping || token !== jumpToken) return
+    if (jumpTimedOut) {
+      jumpTimedOut = false
+      failJump("timeout", "")
+      return
+    }
+    if (exitCode === 127) {
+      failJump("missing", "")
+      return
+    }
+    if (exitCode !== 0) {
+      var reason = jumpReason(stderr, stdout)
+      if (reason !== "") failJump("recado", reason)
+      else failJump("failed", "")
+      return
+    }
+    jumpTimer.stop()
+    var win = brexWindow()
+    if (!win) {
+      failJump("no-window", "")
+      return
+    }
+    raiseBrexWindow(win)
+    jumping = false
+    jumpFailureKind = ""
+    jumpFailureDetail = ""
+    jumpSucceeded()
+  }
+
+  function normaliseWindow(raw) {
+    if (!raw || typeof raw !== "object") return null
+    var cls = raw.wmClass
+    if (cls === undefined) cls = raw["class"]
+    if (cls === undefined) cls = raw.className
+    var address = raw.address !== undefined ? raw.address : raw.windowAddress
+    var order = raw.focusOrder
+    if (order === undefined) order = raw.focusHistoryID
+    var n = Number(order)
+    if (!isFinite(n)) n = 9999
+    return { wmClass: String(cls || ""), address: String(address || ""), focusOrder: n }
+  }
+
+  function hyprlandWindows() {
+    var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var toplevel = list[i]
+      var ipc = toplevel ? toplevel.lastIpcObject : null
+      if (!ipc) continue
+      var cls = String(ipc["class"] || "")
+      if (cls === "") continue
+      out.push({
+        wmClass: cls,
+        address: String(ipc.address || ""),
+        focusOrder: ipc.focusHistoryID !== undefined ? Number(ipc.focusHistoryID) : 9999
+      })
+    }
+    return out
+  }
+
+  function listWindows() {
+    var raw = null
+    if (typeof windowList === "function") raw = windowList()
+    else if (Array.isArray(windowList)) raw = windowList
+    else raw = hyprlandWindows()
+    var out = []
+    if (!raw) return out
+    for (var i = 0; i < raw.length; i++) {
+      var win = normaliseWindow(raw[i])
+      if (win) out.push(win)
+    }
+    return out
+  }
+
+  function brexWindow() {
+    var windows = listWindows()
+    var best = null
+    for (var i = 0; i < windows.length; i++) {
+      var win = windows[i]
+      if (win.wmClass !== "brex") continue
+      if (!/^0x[0-9a-f]+$/i.test(win.address)) continue
+      if (!best || win.focusOrder < best.focusOrder) best = win
+    }
+    return best
+  }
+
+  function raiseBrexWindow(win) {
+    if (!win) return
+    if (typeof windowRaiser === "function") { windowRaiser(win); return }
+    if (!/^0x[0-9a-f]+$/i.test(String(win.address || ""))) return
+    Hyprland.dispatch('hl.dsp.focus({window = hl.get_window("address:' + win.address + '")})')
   }
 
   function boundedText(value, name) {
@@ -214,6 +394,7 @@ Scope {
     retryTimer.stop()
     silenceTimer.stop()
     active = false
+    cancelJump()
     if (stream.running) stream.signal(9)
   }
 
@@ -240,5 +421,37 @@ Scope {
     interval: root.silentLimit
     repeat: false
     onTriggered: root.fail("silent", true)
+  }
+
+  Process {
+    id: jumpProcess
+    property int token: 0
+    stdout: StdioCollector {
+      id: jumpOut
+      waitForEnd: true
+      onStreamFinished: if (jumpProcess.token === root.jumpToken) root.jumpOutText = String(text || "")
+    }
+    stderr: StdioCollector {
+      id: jumpErr
+      waitForEnd: true
+      onStreamFinished: if (jumpProcess.token === root.jumpToken) root.jumpErrText = String(text || "")
+    }
+    onExited: function(exitCode) {
+      var token = jumpProcess.token
+      var out = String(jumpOut.text || root.jumpOutText || "")
+      var err = String(jumpErr.text || root.jumpErrText || "")
+      Qt.callLater(function() {
+        if (token !== root.jumpToken) return
+        root.jumpExited(token, exitCode,
+          String(jumpOut.text || root.jumpOutText || out),
+          String(jumpErr.text || root.jumpErrText || err))
+      })
+    }
+  }
+
+  Timer {
+    id: jumpTimer
+    repeat: false
+    onTriggered: root.timeoutJump()
   }
 }

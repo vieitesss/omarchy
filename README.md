@@ -6,9 +6,9 @@ Personal Omarchy and Hyprland configuration, kept in this repo and linked into
 The repo holds the customized Hyprland `autostart.lua` and `bindings.lua`,
 Omarchy `shell.json` and `shell.toml`, the agent and dictation defaults, the
 screensaver branding text, the `theme-set` hook, and the personal
-`vieitesss.battery`, `vieitesss.lock` and `vieitesss.paths` plugins. Files identical to Omarchy's
-defaults, backups, and lock files stay out of the repo; `.gitignore` ignores
-the backup patterns.
+`vieitesss.battery`, `vieitesss.lock`, `vieitesss.paths` and `vieitesss.recado`
+plugins. Files identical to Omarchy's defaults, backups, and lock files stay
+out of the repo; `.gitignore` ignores the backup patterns.
 
 ## Install
 
@@ -155,6 +155,27 @@ of a month once.
 
 `tests/battery-charts.test.sh <folder>` also saves pictures of the panel, drawn
 from made-up history in a light and a dark theme.
+
+## Recado
+
+`vieitesss.recado` shows in the bar's right section, beside CodexBar, how many
+coding agents are waiting on you: the number sits by the icon, and the icon
+turns urgent only while an agent is asking. `SUPER + CTRL + A` toggles its
+panel; Omarchy's Audio panel moved to `SUPER + ALT + A`.
+
+The panel shows every Machine's agents in a nested tree, with state, directory,
+harness, model and time in state; unreachable Machines are dimmed. The arrows
+or `j` `k` move the selection, `Home` and `End` go to the first and last agent,
+`Enter` or a click on a row jumps to it, `Tab` goes to the next panel and `Esc`
+closes. A jump runs `recado focus ADDRESS`, raises the Rex (`brex`) window
+through Hyprland and closes the panel; if it fails, the panel stays open with
+recado's reason.
+
+Before the first snapshot the icon has a `?`. When recado is missing, too old
+for the stream, or the stream stops, the icon shows `?` with the reason in its
+tooltip and retries back off up to a minute. It needs a recado with
+`recado agents --watch --json`; while its panel is open the stream reads remote
+Machines every 10 s, and every 60 s while closed.
 
 ## Third-party plugins
 

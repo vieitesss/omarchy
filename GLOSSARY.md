@@ -26,3 +26,19 @@ _Avoid_: Log
 
 **Gap**:
 A stretch of more than two minutes without a **Sample**, such as while the laptop sleeps.
+
+**Agent**:
+A coding session recado tracks, shown as a row in the panel under its **Machine**.
+_Avoid_: Session, task
+
+**Machine**:
+The computer an **Agent** runs on; "This machine" is the local one, and an unreachable **Machine** is dimmed.
+_Avoid_: Host, node
+
+**Waiting**:
+An **Agent** waiting on you; the number in the bar icon.
+_Avoid_: Pending, blocked
+
+**Asking**:
+An **Agent** asking you a question; the icon turns urgent while one does.
+_Avoid_: Questioning, urgent

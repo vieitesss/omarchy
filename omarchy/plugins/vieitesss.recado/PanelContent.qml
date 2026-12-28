@@ -46,6 +46,7 @@ PanelKeyCatcher {
   property alias ageTimer: ageTimer
   property alias summaryLabel: summary
   property alias messageLabel: message
+  property alias jumpFailureLabel: jumpFailure
 
   readonly property real treeHeight: {
     if (root.condition !== "ok" || root.snapshot === null) return 0
@@ -59,6 +60,7 @@ PanelKeyCatcher {
     if (root.condition !== "ok" || root.snapshot === null)
       return Math.max(message.implicitHeight, Style.font.body * 1.4)
     return summary.implicitHeight + Style.spacing.md + treeHeight
+      + (jumpFailure.visible ? jumpFailure.implicitHeight + Style.spacing.xs : 0)
   }
 
   onOpenedChanged: {
@@ -67,16 +69,47 @@ PanelKeyCatcher {
       applyModel()
     } else {
       cursor = ""
+      root.cancelJump()
     }
   }
   onServiceChanged: applyModel()
   Component.onCompleted: applyModel()
+  Component.onDestruction: root.cancelJump()
 
   Connections {
     target: root.service
     function onSnapshotChanged() { root.applyModel() }
     function onConditionChanged() { root.applyModel() }
     function onErrorChanged() { root.applyModel() }
+    function onJumpSucceeded() { if (root.widget) root.widget.close() }
+  }
+
+  function clearJumpFailure() {
+    if (root.service && typeof root.service.clearJumpFailure === "function") root.service.clearJumpFailure()
+  }
+
+  function cancelJump() {
+    if (root.service && typeof root.service.cancelJump === "function") root.service.cancelJump()
+    else root.clearJumpFailure()
+  }
+
+  function jumpFailureMessage() {
+    if (!root.service) return ""
+    switch (root.service.jumpFailureKind || "") {
+      case "missing": return strings.t("reason.missing")
+      case "timeout": return strings.t("jump.timeout")
+      case "no-window": return strings.t("jump.noWindow")
+      case "failed": return strings.t("jump.failed")
+      case "recado": return clean(root.service.jumpFailureDetail)
+      default: return ""
+    }
+  }
+  readonly property string jumpFailureText: jumpFailureMessage()
+
+  function activateCursor() {
+    if (!root.service || typeof root.service.jump !== "function") return
+    if (root.cursor === "" || root.service.jumping) return
+    root.service.jump(root.cursor)
   }
 
   Timer {
@@ -90,13 +123,23 @@ PanelKeyCatcher {
   }
 
   onMoveRequested: function(dx, dy) {
+    root.clearJumpFailure()
     if (dy !== 0) root.moveCursor(dy)
   }
-  onActivateRequested: function(modifiers) { /* jumping to an agent is the next Work Item */ }
-  onCloseRequested: if (root.widget) root.widget.close()
+  onActivateRequested: function(modifiers) {
+    root.clearJumpFailure()
+    root.activateCursor()
+  }
+  onCloseRequested: {
+    root.clearJumpFailure()
+    if (root.widget) root.widget.close()
+  }
   onTabRequested: function(direction) {
+    root.clearJumpFailure()
     if (root.widget && typeof root.widget.switchPanel === "function") root.widget.switchPanel(direction)
   }
+  onTextKey: function(text, modifiers) { root.clearJumpFailure() }
+  onDeleteRequested: root.clearJumpFailure()
 
   FontMetrics {
     id: bodyMetrics
@@ -377,6 +420,7 @@ PanelKeyCatcher {
 
   function handleKey(event) {
     if (!event) return false
+    root.clearJumpFailure()
     if (event.key === Qt.Key_Home) {
       selectFirst()
       event.accepted = true
@@ -489,6 +533,25 @@ PanelKeyCatcher {
   }
 
   Text {
+    id: jumpFailure
+    objectName: "jumpFailure"
+    parent: keys
+    anchors.top: summary.bottom
+    anchors.topMargin: Style.spacing.xs
+    anchors.left: parent.left
+    anchors.right: parent.right
+    visible: root.condition === "ok" && root.snapshot !== null && root.jumpFailureText !== ""
+    textFormat: Text.PlainText
+    wrapMode: Text.NoWrap
+    elide: root.mirrored ? Text.ElideLeft : Text.ElideRight
+    text: root.jumpFailureText
+    horizontalAlignment: root.mirrored ? Text.AlignRight : Text.AlignLeft
+    color: Commons.Color.urgent
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+  }
+
+  Text {
     id: message
     objectName: "message"
     parent: keys
@@ -509,7 +572,7 @@ PanelKeyCatcher {
   ListView {
     id: tree
     parent: keys
-    anchors.top: summary.bottom
+    anchors.top: jumpFailure.visible ? jumpFailure.bottom : summary.bottom
     anchors.topMargin: Style.spacing.md
     anchors.left: parent.left
     anchors.right: parent.right
@@ -729,8 +792,15 @@ PanelKeyCatcher {
           objectName: "agentMouse"
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton
+          hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: root.setCursor(entryRow.entryAddress)
+          onEntered: root.setCursor(entryRow.entryAddress)
+          onClicked: {
+            root.clearJumpFailure()
+            if (root.service && root.service.jumping) return
+            root.setCursor(entryRow.entryAddress)
+            root.activateCursor()
+          }
         }
       }
     }

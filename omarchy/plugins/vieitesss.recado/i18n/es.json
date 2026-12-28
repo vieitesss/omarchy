@@ -7,6 +7,9 @@
   "reason.invalid": "recado imprimió una línea que no se pudo leer",
   "reason.ended": "recado se detuvo",
   "reason.silent": "recado dejó de responder",
+  "jump.timeout": "recado tardó demasiado",
+  "jump.noWindow": "no se encontró ninguna ventana de Rex",
+  "jump.failed": "recado falló",
   "summary.none": "nada esperando por ti",
   "summary.waiting": {
     "one": "%1 esperando por ti",

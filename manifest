@@ -10,3 +10,4 @@ omarchy/hooks/theme-set.d/10-owe-sync|~/.config/omarchy/hooks/theme-set.d/10-owe
 omarchy/plugins/vieitesss.lock|~/.config/omarchy/plugins/vieitesss.lock
 omarchy/plugins/vieitesss.paths|~/.config/omarchy/plugins/vieitesss.paths
 omarchy/plugins/vieitesss.battery|~/.config/omarchy/plugins/vieitesss.battery
+omarchy/plugins/vieitesss.recado|~/.config/omarchy/plugins/vieitesss.recado

@@ -7,6 +7,9 @@
   "reason.invalid": "recado printed a line that could not be read",
   "reason.ended": "recado stopped",
   "reason.silent": "recado stopped answering",
+  "jump.timeout": "recado took too long",
+  "jump.noWindow": "no Rex window found",
+  "jump.failed": "recado failed",
   "summary.none": "nothing waiting on you",
   "summary.waiting": {
     "one": "%1 waiting on you",
