@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "vieitesss.recado",
+  "name": "Recado",
+  "version": "1.0.0",
+  "author": "vieitesss",
+  "description": "Shows how many coding agents wait on you",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Recado", "description": "Shows how many coding agents wait on you", "category": "AI", "allowMultiple": false, "defaultSection": "right" }
+}

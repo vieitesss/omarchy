@@ -6,9 +6,9 @@ Personal Omarchy and Hyprland configuration, kept in this repo and linked into
 The repo holds the customized Hyprland `autostart.lua` and `bindings.lua`,
 Omarchy `shell.json` and `shell.toml`, the agent and dictation defaults, the
 screensaver branding text, the `theme-set` hook, and the personal
-`vieitesss.battery`, `vieitesss.lock` and `vieitesss.paths` plugins. Files identical to Omarchy's
-defaults, backups, and lock files stay out of the repo; `.gitignore` ignores
-the backup patterns.
+`vieitesss.battery`, `vieitesss.lock`, `vieitesss.paths` and `vieitesss.recado`
+plugins. Files identical to Omarchy's defaults, backups, and lock files stay
+out of the repo; `.gitignore` ignores the backup patterns.
 
 ## Install
 
@@ -155,6 +155,39 @@ of a month once.
 
 `tests/battery-charts.test.sh <folder>` also saves pictures of the panel, drawn
 from made-up history in a light and a dark theme.
+
+## Recado
+
+`vieitesss.recado` shows in the bar's right section, beside CodexBar, how many
+coding agents are waiting on you: the number sits by the icon, and the icon
+turns urgent only while an agent is asking. `SUPER + CTRL + A` toggles its
+panel; Omarchy's Audio panel moved to `SUPER + ALT + A`.
+
+The panel shows every Machine's agents in a nested tree, with state, directory,
+harness, model and time in state; unreachable Machines are dimmed. The arrows
+or `j` `k` move the selection, `Home` and `End` go to the first and last agent,
+`Enter` or a click on a row jumps to it, `Tab` goes to the next panel and `Esc`
+closes. A jump runs `recado focus ADDRESS`, raises the Rex (`brex`) window
+through Hyprland and closes the panel; if it fails, the panel stays open with
+recado's reason. When the window list already holds exactly one Rex window, the
+jump raises it without waiting for a refreshed list.
+
+`y` copies the selected agent's address and `Shift + y` copies its upstream
+address; right-clicking a row selects it and copies its address. The panel
+stays open and shows one plain line, `Copied ADDRESS`, or why it copied
+nothing. `Shift + y` copies the agent's upstream whenever recado gives it one;
+otherwise it copies nothing and says why: another Machine's agent has none to
+copy from here, while an agent of this machine has none. Copying runs `wl-copy`
+with the address as its own argument, never in a shell string. The copied or
+failed line stays in the panel that made it until the next key, click or close,
+and closing another panel leaves it alone.
+
+Before the first snapshot the icon shows alone, with `Connecting` in its
+tooltip. The `?` is only for a stream that fails: when recado is missing, too
+old for the stream, or the stream stops, the icon shows `?` with the reason in
+its tooltip and retries back off up to a minute. It needs a recado with
+`recado agents --watch --json`; while its panel is open the stream reads remote
+Machines every 10 s, and every 60 s while closed.
 
 ## Third-party plugins
 

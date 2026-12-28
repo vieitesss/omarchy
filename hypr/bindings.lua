@@ -34,6 +34,12 @@ o.rebind("SUPER + CTRL + SPACE", "Emojis", { panel = "omarchy.emojis" })
 -- Path picker (replaces: toggle locking on idle, still in the Toggle menu).
 o.rebind("SUPER + CTRL + I", "Insert path", { panel = "vieitesss.paths" })
 
+-- Recado agent panel (replaces: Audio, moved to SUPER + ALT + A).
+o.rebind("SUPER + CTRL + A", "Recado", { panel = "vieitesss.recado" })
+
+-- Audio (moved from SUPER + CTRL + A for Recado).
+o.rebind("SUPER + ALT + A", "Audio", { panel = "omarchy.audio" })
+
 -- Vim-style focus.
 o.bind("SUPER + SHIFT + H", "Focus on left window", hl.dsp.focus({ direction = "l" }))
 o.bind("SUPER + SHIFT + J", "Focus on below window", hl.dsp.focus({ direction = "d" }))
