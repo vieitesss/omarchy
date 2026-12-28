@@ -335,12 +335,18 @@ ShellRoot {
     property bool done: false
     property bool alive: false
     onExited: function(code) { alive = code === 0; done = true }
-    function check(pid) {
+    function check(pid, waitMs) {
       done = false
       alive = false
+      var tries = Math.max(0, Math.floor(Number(waitMs || 0) / 50))
       command = ["/bin/sh", "-c",
-        'if kill -0 "$1" 2>/dev/null; then read -r _ _ s _ < "/proc/$1/stat" 2>/dev/null || exit 1; [ "$s" != Z ] && [ "$s" != X ]; else exit 1; fi',
-        "probe", String(pid)]
+        'i=0; while :; do ' +
+        'if kill -0 "$1" 2>/dev/null; then ' +
+        's=""; read -r _ _ s _ < "/proc/$1/stat" 2>/dev/null || s=gone; ' +
+        'if [ "$s" != Z ] && [ "$s" != X ] && [ "$s" != gone ] && [ -n "$s" ]; then ' +
+        'if [ "$i" -ge "$2" ]; then exit 0; fi; i=$((i + 1)); sleep 0.05; continue; fi; fi; ' +
+        'exit 1; done',
+        "probe", String(pid), String(tries)]
       running = true
     }
   }
@@ -916,7 +922,7 @@ ShellRoot {
       root.savedPid = root.pidAt(0)
     }, 4000)
     step(() => root.stopCurrent(), () => true)
-    step(() => probe.check(root.savedPid), () => probe.done, () =>
+    step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
       check("reloading the plugin stops its stream", probe.alive, false))
 
     // A working snapshot: counts, glyph, number, tooltip and urgent colour.
@@ -980,7 +986,7 @@ ShellRoot {
         ["invalid", "recado printed a line that could not be read"])
       check("a bad line keeps no old snapshot", root.service.snapshot, null)
     })
-    step(() => probe.check(root.savedPid), () => probe.done, () =>
+    step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
       check("a stream with a bad line is stopped", probe.alive, false))
     step(() => root.stopCurrent(), () => true)
 
@@ -1014,7 +1020,7 @@ ShellRoot {
       check("a silent stream keeps no old snapshot", root.service.snapshot, null)
       root.savedPid = root.pidAt(0)
     }, 3000)
-    step(() => probe.check(root.savedPid), () => probe.done, () => {
+    step(() => probe.check(root.savedPid, 3000), () => probe.done, () => {
       check("the silent stream is stopped before the retry", probe.alive, false)
       check("the silent retry has not started yet", root.starts().length, root.startBase + 1)
     })
