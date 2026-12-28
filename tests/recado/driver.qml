@@ -564,6 +564,11 @@ ShellRoot {
           orderedAgentRows(root.widget).map(row => row.entryAddress).slice(0, 2),
           ["recado://local/a3", "recado://local/a2"])
       })
+      step(() => {
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a1"), "agentMouse")
+        mouse.entered()
+      }, () => true, () =>
+        check("rows moved under a still mouse do not select", contentOf(root.widget).cursor, "recado://local/a3"))
 
       // Left click closes, no timer runs while closed, and Esc also closes.
       step(() => buttonOf(root.widget).pressed(Qt.LeftButton), () => !root.widget.opened, () => {
@@ -1232,7 +1237,13 @@ ShellRoot {
         mouse.entered()
       })
       step(() => {}, () => true, () => {
-        check("a hover selects a row", contentOf(root.widget).cursor, "recado://local/a2")
+        check("entering a row without moving the mouse does not select it",
+          contentOf(root.widget).cursor, "")
+        var mouse = firstNamed(rowOf(root.widget, "recado://local/a2"), "agentMouse")
+        mouse.positionChanged(null)
+      })
+      step(() => {}, () => true, () => {
+        check("a hover selects a row when the mouse moves", contentOf(root.widget).cursor, "recado://local/a2")
         root.savedCount = root.focusCount()
         root.raised = []
         var mouse = firstNamed(rowOf(root.widget, "recado://local/a3"), "agentMouse")
