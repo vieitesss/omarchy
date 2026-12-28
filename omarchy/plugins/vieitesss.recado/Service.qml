@@ -98,10 +98,13 @@ Scope {
   property string notificationCommand: "/usr/share/omarchy/bin/omarchy-notification-send"
   readonly property string notificationGlyph: "󰚩"
   property int notificationTime: 2000
+  // Milliseconds a notification command may run before it is stopped.
+  property int notifyTimeLimit: 5000
   property int notificationId: 0
   property int notifyToken: 0
   property int notifyActiveToken: 0
   property bool notifyStarted: false
+  property bool notifyTimedOut: false
   property string notifyOutput: ""
   property var pendingNotification: null
   property int jumpToken: 0
@@ -308,16 +311,30 @@ Scope {
     notifyToken++
     notifyActiveToken = notifyToken
     notifyStarted = false
+    notifyTimedOut = false
     notifyOutput = ""
+    notifyTimer.stop()
     notifyProcess.token = notifyToken
     notifyProcess.command = args
+    notifyTimer.interval = Math.max(1, notifyTimeLimit)
+    notifyTimer.restart()
     notifyProcess.running = true
+  }
+
+  function timeoutNotify() {
+    notifyTimer.stop()
+    if (!notifyProcess.running || notifyActiveToken === 0) return
+    notifyTimedOut = true
+    notifyProcess.signal(9)
   }
 
   function notifyEnded(token, exitCode) {
     if (token !== notifyActiveToken) return
+    notifyTimer.stop()
     notifyActiveToken = 0
-    if (exitCode === 0) {
+    var timedOut = notifyTimedOut
+    notifyTimedOut = false
+    if (!timedOut && exitCode === 0) {
       var id = parseInt(String(notifyOut.text || notifyOutput || "").trim(), 10)
       if (isFinite(id) && id > 0) notificationId = id
     }
@@ -327,7 +344,9 @@ Scope {
   function notifyStopped(token) {
     if (notifyProcess.running) return
     if (token !== notifyActiveToken || notifyStarted) return
+    notifyTimer.stop()
     notifyActiveToken = 0
+    notifyTimedOut = false
     startNotification()
   }
 
@@ -732,6 +751,7 @@ Scope {
     if (stream.running) stream.signal(9)
     cancelCopy()
     if (copyProcess.running) stopCopyProcess()
+    notifyTimer.stop()
     pendingNotification = null
     if (notifyProcess.running) notifyProcess.signal(9)
   }
@@ -765,6 +785,12 @@ Scope {
     id: copyTimer
     repeat: false
     onTriggered: root.timeoutCopy()
+  }
+
+  Timer {
+    id: notifyTimer
+    repeat: false
+    onTriggered: root.timeoutNotify()
   }
 
   Process {
