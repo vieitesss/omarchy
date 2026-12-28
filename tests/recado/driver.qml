@@ -196,6 +196,17 @@ ShellRoot {
     var row = rowOf(widget, address)
     return row ? textOf(row, name) : null
   }
+  function hasCursorIn(row) {
+    var found = false
+    function walk(item) {
+      if (!item || found) return
+      if (item.hasCursor === true) found = true
+      var kids = Array.from(item.children || [])
+      for (var i = 0; i < kids.length; i++) walk(kids[i])
+    }
+    walk(row)
+    return found
+  }
   function allTextItems(item, out) {
     if (!item) return out
     if (item.textFormat !== undefined && item.font !== undefined) out.push(item)
@@ -731,6 +742,23 @@ ShellRoot {
       })), () => root.service.snapshot.machines[0].agents.length === 1, () => {
         check("removing one duplicate agent leaves exactly the snapshot's rows",
           contentOf(root.widget).entries.count, 2)
+      })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [{ name: "local", status: "ok", agents: [
+          { id: "a1", address: "", depth: 0, state: "idle", dir: "~/a" },
+          { id: "a2", address: "recado://local/a2", depth: 0, state: "busy", dir: "~/b" }
+        ] }]
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines[0].agents[0].address === "", () => {
+        var c = contentOf(root.widget)
+        var rows = orderedAgentRows(root.widget)
+        check("an empty address is not highlighted before a selection",
+          rows.map(row => hasCursorIn(row)).indexOf(true), -1)
+        c.moveRequested(0, 1)
+        var first = rows[0]
+        check("Down from no selection selects the first agent",
+          [c.cursor !== "", c.cursor === first.entryAddress, hasCursorIn(first), hasCursorIn(rows[1])],
+          [true, true, true, false])
       })
       step(() => root.stopCurrent(), () => true)
       return
