@@ -47,8 +47,9 @@ Scope {
   readonly property string status: {
     if (onBattery) return "battery"
     if (deviceState === stateCharging) return "charging"
-    // UPower can say it waits for half a minute after a once has begun to charge.
-    if (limit === "once" && deviceState === stateWaiting && level < 100) return "charging"
+    // UPower can say it waits for half a minute after a once has begun to charge,
+    // or that a battery below 100% is full.
+    if (limit === "once" && (deviceState === stateWaiting || deviceState === stateFull) && level < 100) return "charging"
     // A battery held below 100% can report full too.
     if (longLife && level < 100) return "held"
     return deviceState === stateFull ? "full" : "idle"
@@ -70,8 +71,10 @@ Scope {
     if (!refreshQueued) reader.running = true
   }
 
-  // Without a reading that worked, nobody knows whether a press would do anything.
-  readonly property bool canChangeLimit: ready && !onBattery && (leftOff || (limitActive && !readFailed))
+  // Without a reading that worked, nobody knows whether a press would do anything,
+  // nor whether the charger is in. A limit left off can be put back even so: that
+  // press only ever turns it on, which does no harm on battery.
+  readonly property bool canChangeLimit: ready && (readFailed ? leftOff : !onBattery && (leftOff || limitActive))
   // A press failed, and no reading since has said that the limit is on or once.
   // It may be off by our doing, so the button stays to put it back.
   property bool leftOff: false

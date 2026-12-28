@@ -236,6 +236,10 @@ ShellRoot {
     // The laptop reports State 4, fully charged, for a battery held below 100% too.
     step(() => { battery({ level: 98, state: 4, limit: "on", watts: 0 }); service.refresh() }, () =>
       check("a held battery that reports State 4 shows as held", service.status, "held"))
+    step(() => { battery({ level: 98, state: 4, limit: "once" }); service.refresh() }, () =>
+      check("a battery charging once that reports State 4 below 100% shows as charging", service.status, "charging"))
+    step(() => { battery({ level: 100, state: 4, limit: "once" }); service.refresh() }, () =>
+      check("and at 100% as full", service.status, "full"))
 
     // Low, high and full with each limit of Omarchy's. tests/battery.test.sh
     // checks that the plugin only ever asked for the limit.
@@ -398,10 +402,13 @@ ShellRoot {
 
     // Stopped halfway, a press leaves the limit off. The reading after it fails too.
     const before = "once on once once once on once "
+    // Opening the panel took a reading; one still running would see the limit off.
+    step(() => {}, () => {})
     step(() => { write(hungFile, ""); write(hangFile, "limit"); press() }, () => {}, hung)
     step(() => { write(limitFile, "off"); write(readingFile, "garbage\n") }, () => {
       check("the reading after the stopped press failed", service.readFailed, true)
       check("the button is there to put back a limit that may be off", shownIn(panel, "limitButton"), stop)
+      check("the error does not say that the limit is off when nobody knows", [service.limit, shownIn(panel, "limitError")], ["on", "Could not change the charge limit."])
     }, changed)
     step(() => { battery({ limit: "off" }); service.refresh() }, () => {
       check("a limit left off by our press can be put back", shownIn(panel, "limitButton"), stop)
@@ -413,6 +420,8 @@ ShellRoot {
       check("also after closing the panel", [shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [null, stop])
     })
     step(() => { battery({ limit: "off", state: 2, onBattery: true }); service.refresh() }, () => check("but not on battery", shownIn(panel, "limitButton"), null))
+    step(() => { write(readingFile, "garbage\n"); service.refresh() }, () => check("plugged in again with a failed reading, the button is back",
+      [service.readFailed, service.onBattery, shownIn(panel, "limitButton")], [true, true, stop]))
     step(() => { battery({ limit: "off" }); service.refresh() }, () => check("and again with the charger in", shownIn(panel, "limitButton"), stop))
     step(() => { write(hangFile, "limit-fails"); press() }, () => {
       check("putting it back can fail, and is offered again", [changes(), shownIn(panel, "limitError"), shownIn(panel, "limitButton")], [before + "once on", leftOff, stop])

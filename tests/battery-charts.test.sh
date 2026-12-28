@@ -105,10 +105,11 @@ fresh
 lines "$header" "$((february + 60)),51,33.9,50,1,1,66.5,274,0" "$february,50,33.5,40,1,1,66.5,274,0" > "$history/2026-02.csv"
 check "samples out of order end in the right slot" "$("$thin" "$history" 0 "$((february + 600))" 5 | sed -n 2p)" "${ten_minutes[0]}"
 
-# Two hours without a missing sample. They land 30, 60 and 90 seconds apart.
+# Two hours without a gap. Samples land 30 and 120 seconds apart, the most that
+# is not a gap, so any slot shorter than that can be left empty.
 fresh
 { echo "$header"; for ((i = 0; i < 40; i++)); do
-    for second in 0 90 120; do echo "$((february + i * 180 + second)),50,33.5,40,1,1,66.5,274,0"; done
+    for second in 0 30 60; do echo "$((february + i * 180 + second)),50,33.5,40,1,1,66.5,274,0"; done
 done; } > "$history/2026-02.csv"
 "$thin" "$history" 0 "$((february + 7200))" 380 > "$work_root/young"
 check "a short history without gaps has samples in every slot" \
