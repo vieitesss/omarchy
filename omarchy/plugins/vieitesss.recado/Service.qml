@@ -82,6 +82,8 @@ Scope {
   // Copies text through wl-copy, as Omarchy's own plugins do. The text is the
   // last argument, never part of a shell string. Tests replace the command.
   property string copyCommand: "wl-copy"
+  // Milliseconds a copy command may run before it is stopped as failed.
+  property int copyTimeLimit: 5000
   property int copyToken: 0
   property bool copyPending: false
   property bool copyStarted: false
@@ -189,6 +191,8 @@ Scope {
     copyStarted = false
     copyOwner = null
     copyTarget = ""
+    copyTimer.stop()
+    if (copyProcess.running) stopCopyProcess()
   }
 
   function stopCopyProcess() {
@@ -201,6 +205,8 @@ Scope {
     copyProcess.token = token
     var target = copyTarget
     copyProcess.command = [copyCommand, "--", target]
+    copyTimer.interval = Math.max(1, copyTimeLimit)
+    copyTimer.restart()
     copyProcess.running = true
   }
 
@@ -226,12 +232,17 @@ Scope {
     copyTarget = target
     copyPending = true
     copyStarted = false
-    if (copyProcess.running) stopCopyProcess()
-    else startCopyProcess(copyToken)
+    if (copyProcess.running) {
+      copyTimer.stop()
+      stopCopyProcess()
+    } else {
+      startCopyProcess(copyToken)
+    }
   }
 
   function copyEnded(token, ok) {
     if (!copyPending || token !== copyToken) return
+    copyTimer.stop()
     copyPending = false
     copyStarted = false
     var owner = copyOwner
@@ -240,6 +251,19 @@ Scope {
     copyTarget = ""
     if (ok) setNotice(owner, "copied", target)
     else setNotice(owner, "copy-failed", "")
+  }
+
+  function timeoutCopy() {
+    if (!copyPending) return
+    copyToken++
+    var owner = copyOwner
+    copyPending = false
+    copyStarted = false
+    copyOwner = null
+    copyTarget = ""
+    copyTimer.stop()
+    if (copyProcess.running) stopCopyProcess()
+    setNotice(owner, "copy-failed", "")
   }
 
   function clearJumpFailure(owner) {
@@ -639,7 +663,8 @@ Scope {
     active = false
     cancelJump()
     if (stream.running) stream.signal(9)
-    if (copyProcess.running) copyProcess.running = false
+    cancelCopy()
+    if (copyProcess.running) stopCopyProcess()
   }
 
   Process {
@@ -665,6 +690,12 @@ Scope {
     interval: root.silentLimit
     repeat: false
     onTriggered: root.fail("silent", true)
+  }
+
+  Timer {
+    id: copyTimer
+    repeat: false
+    onTriggered: root.timeoutCopy()
   }
 
   Process {
