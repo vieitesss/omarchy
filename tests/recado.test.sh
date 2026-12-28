@@ -233,6 +233,16 @@ else
     failed=1
 fi
 
+if grep -Fq 'Before the first snapshot the icon shows alone, with `Connecting` in its' \
+        "$repo_root/README.md" \
+    && grep -Fq 'The `?` is only for a stream that fails' "$repo_root/README.md" \
+    && ! grep -Fq 'Before the first snapshot the icon has a `?`' "$repo_root/README.md"; then
+    echo "ok - the README says the icon shows alone until a stream fails"
+else
+    echo "not ok - the README says the icon shows alone until a stream fails"
+    failed=1
+fi
+
 if grep -Fq 'o.rebind("SUPER + CTRL + A", "Recado", { panel = "vieitesss.recado" })' \
         "$repo_root/hypr/bindings.lua" \
     && grep -Fq 'o.rebind("SUPER + ALT + A", "Audio", { panel = "omarchy.audio" })' \
