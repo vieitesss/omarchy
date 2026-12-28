@@ -830,6 +830,68 @@ ShellRoot {
       return
     }
 
+    if (root.scenario === "jumpmulti") {
+      root.fakeWindows = [
+        { "class": "firefox", address: "0x1", focusOrder: 0 },
+        { "class": "brex", address: "0xbeef", focusOrder: 1 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("slow")
+        startService({
+          retryMin: 60000,
+          jumpTimeLimit: 5000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+        extraWidget = makeWidgetOn(root.service)
+      }, () => root.service !== null && root.service.condition === "ok"
+        && root.widget !== null && root.extraWidget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        buttonOf(root.extraWidget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.extraWidget.opened && contentOf(root.extraWidget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        contentOf(root.extraWidget).closeRequested()
+      }, 4000)
+      step(() => {}, () => !root.extraWidget.opened, () =>
+        check("closing another panel leaves the jump running",
+          [root.service.jumping, root.widget.opened], [true, true]))
+      step(() => contentOf(root.widget).closeRequested(), () => !root.widget.opened && !root.service.jumping, () => {})
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("closing the starting panel cancels its jump", probe.alive, false))
+      step(() => {
+        setFocusMode("late")
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+        buttonOf(root.extraWidget).pressed(Qt.LeftButton)
+      }, () => root.widget.opened && root.extraWidget.opened
+        && contentOf(root.widget) !== null && contentOf(root.extraWidget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a2")
+        root.savedCount = root.focusCount()
+        root.raised = []
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && !root.service.jumping, () => {
+        check("a jump closes only the panel it was started from",
+          [root.widget.opened, root.extraWidget.opened, root.raised],
+          [false, true, [{ wmClass: "brex", address: "0xbeef" }]])
+      }, 4000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "jumpstop") {
       root.fakeWindows = [
         { "class": "brex", address: "0xbeef", focusOrder: 0 }
