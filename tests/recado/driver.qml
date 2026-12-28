@@ -959,7 +959,11 @@ ShellRoot {
         setFocusMode("ok")
         startService({
           retryMin: 60000,
-          windowList: root.fakeWindowList,
+          windowList: [
+            { wmClass: "firefox", address: "0x1", focusOrder: 0 },
+            { wmClass: "brex", address: "0xbeef", focusOrder: 2 },
+            { wmClass: "brex", address: "0xcafe", focusOrder: 1 }
+          ],
           windowRaiser: root.fakeRaiseWindow
         })
         widget = makeWidget()
