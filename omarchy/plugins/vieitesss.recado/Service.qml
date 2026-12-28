@@ -62,6 +62,8 @@ Scope {
     'exec /usr/bin/setpriv --pdeathsig KILL "$p" focus "$1"'
   // Milliseconds a jump may run before it is stopped and counts as failed.
   property int jumpTimeLimit: 15000
+  // Milliseconds a jump waits for Hyprland's fresh window list before deciding.
+  property int windowRefreshLimit: 500
   // Tests supply a function returning windows, or an array, and a function
   // that raises one: both replace the Hyprland lookup and dispatch.
   property var windowList: null
@@ -73,6 +75,8 @@ Scope {
   property string jumpFailureKind: ""
   property string jumpFailureDetail: ""
   property int jumpToken: 0
+  property int windowToken: 0
+  property string windowBaseline: ""
   property bool jumpTimedOut: false
   property string jumpOutText: ""
   property string jumpErrText: ""
@@ -139,6 +143,9 @@ Scope {
 
   function failJump(kind, detail) {
     jumpTimer.stop()
+    jumpRefreshPoll.stop()
+    jumpRefreshTimer.stop()
+    windowToken++
     jumping = false
     jumpOwner = null
     jumpFailureKind = kind
@@ -205,6 +212,9 @@ Scope {
     pendingTimer.stop()
     jumpToken++
     jumpTimer.stop()
+    jumpRefreshPoll.stop()
+    jumpRefreshTimer.stop()
+    windowToken++
     jumpTimedOut = false
     if (jumpProcess.running) stopJumpProcess()
     jumping = false
@@ -250,6 +260,30 @@ Scope {
       return
     }
     jumpTimer.stop()
+    beginWindowSelection(token)
+  }
+
+  function windowsKey() {
+    var windows = listWindows()
+    var parts = []
+    for (var i = 0; i < windows.length; i++)
+      parts.push(windows[i].wmClass + "|" + windows[i].address + "|" + windows[i].focusOrder)
+    return parts.join(",")
+  }
+
+  function pollWindowRefresh() {
+    if (!jumping || windowToken !== jumpToken) {
+      jumpRefreshPoll.stop()
+      jumpRefreshTimer.stop()
+      return
+    }
+    if (windowsKey() !== windowBaseline) finishJump(windowToken)
+  }
+
+  function finishJump(token) {
+    jumpRefreshPoll.stop()
+    jumpRefreshTimer.stop()
+    if (!jumping || token !== jumpToken || token !== windowToken) return
     var win = brexWindow()
     if (!win) {
       failJump("no-window", "")
@@ -262,6 +296,20 @@ Scope {
     jumpFailureKind = ""
     jumpFailureDetail = ""
     jumpSucceeded(owner)
+  }
+
+  function beginWindowSelection(token) {
+    if (!jumping || token !== jumpToken) return
+    windowToken = token
+    if (typeof windowList === "function" || Array.isArray(windowList)) {
+      finishJump(token)
+      return
+    }
+    windowBaseline = windowsKey()
+    jumpRefreshPoll.restart()
+    jumpRefreshTimer.interval = Math.max(1, windowRefreshLimit)
+    jumpRefreshTimer.restart()
+    if (Hyprland && Hyprland.refreshToplevels) Hyprland.refreshToplevels()
   }
 
   function normaliseWindow(raw) {
@@ -505,5 +553,18 @@ Scope {
     id: pendingTimer
     repeat: false
     onTriggered: root.startPendingJump()
+  }
+
+  Timer {
+    id: jumpRefreshPoll
+    interval: 20
+    repeat: true
+    onTriggered: root.pollWindowRefresh()
+  }
+
+  Timer {
+    id: jumpRefreshTimer
+    repeat: false
+    onTriggered: root.finishJump(root.windowToken)
   }
 }
