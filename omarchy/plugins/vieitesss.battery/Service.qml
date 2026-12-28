@@ -20,7 +20,9 @@ Scope {
   property int secondsLeft: 0
   property bool onBattery: false
   // Omarchy's charge limit: on, off, or once while it charges to 100% a single time.
+  // Or unsupported, when Omarchy finds no limit it can control. One may still apply.
   property string limit: "off"
+  readonly property bool limitActive: limit === "on" || limit === "once"
   readonly property bool longLife: limit === "on"
 
   property bool ready: false
@@ -69,7 +71,7 @@ Scope {
   }
 
   // Without a reading that worked, nobody knows whether a press would do anything.
-  readonly property bool canChangeLimit: ready && !onBattery && (leftOff || (limit !== "off" && !readFailed))
+  readonly property bool canChangeLimit: ready && !onBattery && (leftOff || (limitActive && !readFailed))
   // A press failed, and no reading since has said that the limit is on or once.
   // It may be off by our doing, so the button stays to put it back.
   property bool leftOff: false
@@ -99,7 +101,7 @@ Scope {
       const values = text.trim().split("\n").map(line => JSON.parse(line).data)
       if (values.length !== 10) throw new Error("expected 10 values, got " + values.length)
       if (typeof values[0] !== "number" || values[0] < 0 || values[0] > 100) throw new Error("impossible level: " + values[0])
-      if (!["on", "off", "once"].includes(values[9])) throw new Error("unusable charge limit: " + values[9])
+      if (!["on", "off", "once", "unsupported"].includes(values[9])) throw new Error("unusable charge limit: " + values[9])
       level = values[0]
       deviceState = values[1]
       watts = values[2]
@@ -111,7 +113,7 @@ Scope {
       onBattery = values[8]
       limit = values[9]
       // With another reading waiting, this one can be from before the press ended.
-      if (limit !== "off" && !refreshQueued) leftOff = false
+      if (limitActive && !refreshQueued) leftOff = false
       ready = true
       readFailed = false
     } catch (e) {

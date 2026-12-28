@@ -229,7 +229,10 @@ ShellRoot {
       check("a bad reading keeps the last level", service.level, 85)
     })
     step(() => { battery({ level: 86 }); service.refresh() }, () => check("a good reading clears the report", service.readFailed, false))
-    step(() => { write(limitFile, "unsupported"); service.refresh() }, () => check("an unusable charge limit is reported", service.readFailed, true))
+    step(() => { write(limitFile, "garbage"); service.refresh() }, () => check("an unusable charge limit is reported", service.readFailed, true))
+    // Omarchy says so too when the laptop's charging mode cannot be read.
+    step(() => { battery({ level: 80, state: 5, limit: "unsupported" }); service.refresh() }, () => check("the battery is read without a charge limit",
+      [service.readFailed, service.level, service.status, service.canChangeLimit], [false, 80, "idle", false]))
     // The laptop reports State 4, fully charged, for a battery held below 100% too.
     step(() => { battery({ level: 98, state: 4, limit: "on", watts: 0 }); service.refresh() }, () =>
       check("a held battery that reports State 4 shows as held", service.status, "held"))
