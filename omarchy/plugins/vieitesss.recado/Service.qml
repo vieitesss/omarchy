@@ -2,6 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
 
 // Runs `recado agents --watch --json` and keeps its last good snapshot. One
 // instance serves the widget on every monitor. Everything on stdout is
@@ -89,6 +91,19 @@ Scope {
   property bool copyStarted: false
   property var copyOwner: null
   property string copyTarget: ""
+  property bool copyUpstream: false
+  // Sends a desktop notification when copying succeeds, through Omarchy's own
+  // notification helper. Tests replace the command. Every text is its own
+  // argument, never part of a shell string.
+  property string notificationCommand: "/usr/share/omarchy/bin/omarchy-notification-send"
+  readonly property string notificationGlyph: "󰚩"
+  property int notificationTime: 2000
+  property int notificationId: 0
+  property int notifyToken: 0
+  property int notifyActiveToken: 0
+  property bool notifyStarted: false
+  property string notifyOutput: ""
+  property var pendingNotification: null
   property int jumpToken: 0
   property int windowToken: 0
   property string windowBaseline: ""
@@ -191,6 +206,7 @@ Scope {
     copyStarted = false
     copyOwner = null
     copyTarget = ""
+    copyUpstream = false
     copyTimer.stop()
     if (copyProcess.running) stopCopyProcess()
   }
@@ -222,7 +238,7 @@ Scope {
     }
   }
 
-  function copyText(text, owner) {
+  function copyText(text, owner, upstream) {
     var target = String(text === undefined || text === null ? "" : text)
     if (target === "") return
     if (owner === undefined) clearJumpFailure()
@@ -230,6 +246,7 @@ Scope {
     copyToken++
     copyOwner = owner === undefined ? null : owner
     copyTarget = target
+    copyUpstream = upstream === true
     copyPending = true
     copyStarted = false
     if (copyProcess.running) {
@@ -247,10 +264,16 @@ Scope {
     copyStarted = false
     var owner = copyOwner
     var target = copyTarget
+    var upstream = copyUpstream
     copyOwner = null
     copyTarget = ""
-    if (ok) setNotice(owner, "copied", target)
-    else setNotice(owner, "copy-failed", "")
+    copyUpstream = false
+    if (ok) {
+      setNotice(owner, "copied", target)
+      notifyCopied(upstream, target)
+    } else {
+      setNotice(owner, "copy-failed", "")
+    }
   }
 
   function timeoutCopy() {
@@ -261,9 +284,51 @@ Scope {
     copyStarted = false
     copyOwner = null
     copyTarget = ""
+    copyUpstream = false
     copyTimer.stop()
     if (copyProcess.running) stopCopyProcess()
     setNotice(owner, "copy-failed", "")
+  }
+
+  function notifyCopied(upstream, target) {
+    pendingNotification = { upstream: upstream === true, target: target }
+    if (!notifyProcess.running) startNotification()
+  }
+
+  function startNotification() {
+    if (pendingNotification === null) return
+    var item = pendingNotification
+    pendingNotification = null
+    var title = item.upstream
+      ? strings.t("notify.upstreamCopied") : strings.t("notify.copied")
+    var args = [notificationCommand, "-p", "-g", notificationGlyph,
+      "-t", String(notificationTime), "--transient"]
+    if (notificationId > 0) args.push("-r", String(notificationId))
+    args.push(title, item.target)
+    notifyToken++
+    notifyActiveToken = notifyToken
+    notifyStarted = false
+    notifyOutput = ""
+    notifyProcess.token = notifyToken
+    notifyProcess.command = args
+    notifyProcess.running = true
+  }
+
+  function notifyEnded(token, exitCode) {
+    if (token !== notifyActiveToken) return
+    notifyActiveToken = 0
+    if (exitCode === 0) {
+      var id = parseInt(String(notifyOut.text || notifyOutput || "").trim(), 10)
+      if (isFinite(id) && id > 0) notificationId = id
+    }
+    startNotification()
+  }
+
+  function notifyStopped(token) {
+    if (notifyProcess.running) return
+    if (token !== notifyActiveToken || notifyStarted) return
+    notifyActiveToken = 0
+    startNotification()
   }
 
   function clearJumpFailure(owner) {
@@ -656,6 +721,8 @@ Scope {
     retryDelay = Math.min(retryMax, retryDelay * 2)
   }
 
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
   Component.onCompleted: startAttempt()
   Component.onDestruction: {
     retryTimer.stop()
@@ -665,6 +732,8 @@ Scope {
     if (stream.running) stream.signal(9)
     cancelCopy()
     if (copyProcess.running) stopCopyProcess()
+    pendingNotification = null
+    if (notifyProcess.running) notifyProcess.signal(9)
   }
 
   Process {
@@ -708,6 +777,27 @@ Scope {
     }
     onRunningChanged: {
       if (!running) Qt.callLater(function() { root.copyStopped() })
+    }
+  }
+
+  Process {
+    id: notifyProcess
+    property int token: 0
+    stdout: StdioCollector {
+      id: notifyOut
+      waitForEnd: true
+      onStreamFinished: root.notifyOutput = String(text || "")
+    }
+    onStarted: if (notifyProcess.token === root.notifyActiveToken) root.notifyStarted = true
+    onExited: function(exitCode) {
+      var token = notifyProcess.token
+      Qt.callLater(function() { root.notifyEnded(token, exitCode) })
+    }
+    onRunningChanged: {
+      if (!running) {
+        var token = notifyProcess.token
+        Qt.callLater(function() { root.notifyStopped(token) })
+      }
     }
   }
 
