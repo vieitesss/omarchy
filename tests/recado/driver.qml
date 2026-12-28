@@ -749,15 +749,18 @@ ShellRoot {
           { id: "a1", address: "", depth: 0, state: "idle", dir: "~/a" },
           { id: "a2", address: "recado://local/a2", depth: 0, state: "busy", dir: "~/b" }
         ] }]
-      })), () => root.service.snapshot !== null && root.service.snapshot.machines[0].agents[0].address === "", () => {
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines[0].agents[0].address === ""
+        && contentOf(root.widget) !== null && orderedAgentRows(root.widget).length === 2
+        && orderedAgentRows(root.widget)[1].entryAddress === "recado://local/a2", () => {
         var c = contentOf(root.widget)
         var rows = orderedAgentRows(root.widget)
         check("an empty address is not highlighted before a selection",
           rows.map(row => hasCursorIn(row)).indexOf(true), -1)
         c.moveRequested(0, 1)
-        var first = rows[0]
+        var now = orderedAgentRows(root.widget)
+        var first = now[0]
         check("Down from no selection selects the first agent",
-          [c.cursor !== "", c.cursor === first.entryAddress, hasCursorIn(first), hasCursorIn(rows[1])],
+          [c.cursor !== "", c.cursor === first.entryAddress, hasCursorIn(first), hasCursorIn(now[1])],
           [true, true, true, false])
       })
       step(() => root.stopCurrent(), () => true)
