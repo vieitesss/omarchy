@@ -162,6 +162,7 @@ cat > "$work_root/fake-notify" <<'FAKE'
 #!/bin/bash
 fake=${FAKE_DIR:?}
 printf 'call\n' >> "$fake/notify-calls"
+printf '%s\n' "$$" >> "$fake/notify-pids"
 {
     printf '%s\n' "$#"
     for arg in "$@"; do printf '%s\n' "$arg"; done
@@ -240,6 +241,8 @@ run_case panelfailure "$work_root/home-main" "$work_root/bin" "$work_root/fake-p
 run_case copy "$work_root/home-main" "$work_root/bin" "$work_root/fake-copycase"
 run_case copyrace "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyrace"
 run_case copytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-copytimeout"
+run_case notifytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-notifytimeout"
+run_case notifydestroy "$work_root/home-main" "$work_root/bin" "$work_root/fake-notifydestroy"
 run_case copyclose "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyclose"
 run_case copydetach "$work_root/home-main" "$work_root/bin" "$work_root/fake-copydetach"
 run_case copyupstream "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyupstream"

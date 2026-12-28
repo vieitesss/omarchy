@@ -55,6 +55,7 @@ ShellRoot {
   FileView { id: copyChildrenFile; path: root.fakeDir + "/copy-children"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: notifyArgsFile; path: root.fakeDir + "/notify-args"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: notifyCallsFile; path: root.fakeDir + "/notify-calls"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: notifyPidsFile; path: root.fakeDir + "/notify-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: notifyModeFile; path: root.fakeDir + "/notify-mode"; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
@@ -107,6 +108,7 @@ ShellRoot {
   function copyPids() { return lines(read(copyPidsFile)) }
   function copyChildren() { return lines(read(copyChildrenFile)) }
   function notifyCalls() { return lines(read(notifyCallsFile)).length }
+  function notifyPids() { return lines(read(notifyPidsFile)) }
   function notifyArgs() { return lines(read(notifyArgsFile)) }
   function notifyHas(name) { return notifyArgs().indexOf(name) >= 0 }
   function notifyOption(name) {
@@ -1518,6 +1520,78 @@ ShellRoot {
       step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
         check("a copy that hangs is stopped", probe.alive, false))
       step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "notifytimeout") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("ok")
+        setNotifyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        check("a notification may run for 5 s before it is stopped", root.service.notifyTimeLimit, 5000)
+        root.service.notifyTimeLimit = 300
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedNotify = root.notifyCalls()
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyCalls() === root.savedNotify + 1 && root.notifyPids().length > 0, () => {
+        root.savedPid = Number(root.notifyPids()[0])
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a2")
+        setNotifyMode("ok")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a2"
+        && root.notifyCalls() === root.savedNotify + 2, () => {
+        var c = contentOf(root.widget)
+        check("the latest copy gets its notification after a hung one is stopped",
+          [root.notifyCalls(), root.notifyArgs().slice(-2)],
+          [root.savedNotify + 2, ["Address copied", "recado://local/a2"]])
+        check("a hung notification leaves copying and the panel alone",
+          [c.jumpFailureLabel.visible, c.jumpFailureText, root.widget.opened,
+            root.service.copyPending, root.copied()],
+          [true, "Copied recado://local/a2", true, false, "recado://local/a2"])
+      }, 4000)
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("a notification that hangs is stopped", probe.alive, false))
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "notifydestroy") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("ok")
+        setNotifyMode("hang")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado://local/a1"
+        && root.notifyPids().length === 1, () => {
+        root.savedPid = Number(root.notifyPids()[0])
+        root.stopCurrent()
+      }, 4000)
+      step(() => probe.check(root.savedPid, 1000), () => probe.done, () =>
+        check("destroying the plugin stops a running notification", probe.alive, false))
       return
     }
 
