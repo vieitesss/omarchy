@@ -776,6 +776,23 @@ ShellRoot {
         check("a row at depth 20 shows its state in full",
           [state.width > 0, state.text, state.truncated], [true, "asking", false])
       })
+      step(() => writeFile(snapshotFile, JSON.stringify({
+        v: 1, waiting: 0, asking: 0,
+        machines: [
+          { name: "box%2", status: "unreachable", error: "timeout", as_of: root.unreachableAsOf, agents: [] },
+          { name: "box%3", status: "unreachable", error: "err %1 %2 %3", as_of: root.unreachableAsOf, agents: [] },
+          { name: "box%1", status: "connecting", agents: [] }
+        ]
+      })), () => root.service.snapshot !== null && root.service.snapshot.machines.length === 3
+        && contentOf(root.widget) !== null
+        && orderedEntries(root.widget).filter(row => row.entryKind === "machine").length === 3, () => {
+        var asOfTime = new Date(root.unreachableAsOf).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm")
+        check("placeholders inside a Machine name or an error are shown as they are",
+          orderedEntries(root.widget).filter(row => row.entryKind === "machine").map(row => textOf(row, "machineHeading")),
+          ["box%2 · unreachable since " + asOfTime + ": timeout",
+            "box%3 · unreachable since " + asOfTime + ": err %1 %2 %3",
+            "box%1 · connecting"])
+      })
       step(() => root.stopCurrent(), () => true)
       return
     }
