@@ -49,6 +49,10 @@ if [ "$1" = "focus" ]; then
             exit 1 ;;
         slow)
             while :; do sleep 0.05; done ;;
+        tree)
+            sleep 30 &
+            echo "$!" >> "$fake/focus-children"
+            while :; do sleep 0.05; done ;;
         late)
             sleep 0.3
             printf 'focused %s\n' "$2"
@@ -141,6 +145,7 @@ printf 'ar\n' > "$work_root/lang-ar"
 printf 'es\n' > "$work_root/lang-es"
 run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
 run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
+run_case jumpstop "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpstop"
 run_case jumpcancel "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpcancel"
 run_case jump "$work_root/home-main" "$work_root/bin" "$work_root/fake-jump"
 run_case jumpmissing "$work_root/home-missing" "$work_root/nobin" "$work_root/fake-jumpmissing"

@@ -19,6 +19,8 @@ ShellRoot {
   property var pending: null
   property double deadline: 0
   property int savedPid: 0
+  property int savedChildPid: 0
+  property int savedChildCount: 0
   property int goodStartIndex: -1
   property int startBase: 0
   property var extraWidget: null
@@ -39,6 +41,7 @@ ShellRoot {
   FileView { id: focusLogFile; path: root.fakeDir + "/focuses"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: focusModeFile; path: root.fakeDir + "/focus-mode"; blockAllReads: true; printErrors: false }
   FileView { id: focusPidsFile; path: root.fakeDir + "/focus-pids"; blockWrites: true; blockAllReads: true; printErrors: false }
+  FileView { id: focusChildrenFile; path: root.fakeDir + "/focus-children"; blockWrites: true; blockAllReads: true; printErrors: false }
   FileView { id: pwnedFile; path: root.fakeDir + "/pwned"; blockWrites: true; blockAllReads: true; printErrors: false }
 
   function check(description, actual, expected) {
@@ -82,6 +85,7 @@ ShellRoot {
   function focusLines() { return lines(read(focusLogFile)) }
   function focusCount() { return focusLines().length }
   function focusPids() { return lines(read(focusPidsFile)) }
+  function focusChildren() { return lines(read(focusChildrenFile)) }
   function setFocusMode(mode) { writeFile(focusModeFile, mode) }
   function fakeWindowList() { return root.fakeWindows }
   function fakeRaiseWindow(win) {
@@ -823,6 +827,87 @@ ShellRoot {
         check("an agent with no state shows -", row ? textOf(row, "stateLabel") : null, "-")
       })
       step(() => root.stopCurrent(), () => true)
+      return
+    }
+
+    if (root.scenario === "jumpstop") {
+      root.fakeWindows = [
+        { "class": "brex", address: "0xbeef", focusOrder: 0 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("tree")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.savedChildCount = root.focusChildren().length
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping
+        && root.focusChildren().length > root.savedChildCount, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        root.savedChildPid = Number(root.focusChildren()[root.focusChildren().length - 1])
+        contentOf(root.widget).closeRequested()
+      }, 4000)
+      step(() => {}, () => !root.widget.opened && !root.service.jumping, () => {})
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("closing the panel stops recado focus", probe.alive, false))
+      step(() => probe.check(root.savedChildPid, 3000), () => probe.done, () =>
+        check("closing the panel stops what recado focus started", probe.alive, false))
+      step(() => {
+        setFocusMode("tree")
+        root.service.jumpTimeLimit = 500
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      }, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        root.savedChildCount = root.focusChildren().length
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping
+        && root.focusChildren().length > root.savedChildCount, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        root.savedChildPid = Number(root.focusChildren()[root.focusChildren().length - 1])
+      }, 4000)
+      step(() => {}, () => root.service.jumpFailureKind === "timeout" && !root.service.jumping, () =>
+        check("a timed out jump is reported", root.service.jumpFailureKind, "timeout"), 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("a timed out jump stops recado focus", probe.alive, false))
+      step(() => probe.check(root.savedChildPid, 3000), () => probe.done, () =>
+        check("a timed out jump stops what recado focus started", probe.alive, false))
+      step(() => {
+        setFocusMode("tree")
+        root.service.jumpTimeLimit = 5000
+        root.savedCount = root.focusCount()
+        root.savedChildCount = root.focusChildren().length
+        root.raised = []
+        contentOf(root.widget).setCursor("recado://local/a1")
+        contentOf(root.widget).activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1 && root.service.jumping
+        && root.focusChildren().length > root.savedChildCount, () => {
+        root.savedPid = Number(root.focusPids()[root.focusPids().length - 1])
+        root.savedChildPid = Number(root.focusChildren()[root.focusChildren().length - 1])
+        root.stopCurrent()
+      }, 4000)
+      step(() => probe.check(root.savedPid, 3000), () => probe.done, () =>
+        check("destroying the plugin stops recado focus", probe.alive, false))
+      step(() => probe.check(root.savedChildPid, 3000), () => probe.done, () =>
+        check("destroying the plugin stops what recado focus started", probe.alive, false))
+      step(() => { root.waitUntil = Date.now() + 200 }, () => Date.now() >= root.waitUntil, () =>
+        check("a destroyed plugin raises no late window", root.raised, []), 2000)
       return
     }
 
