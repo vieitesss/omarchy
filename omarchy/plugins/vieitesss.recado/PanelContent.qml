@@ -286,24 +286,46 @@ PanelKeyCatcher {
     return out
   }
 
-  // Reconciles by key so delegates that are still in the snapshot keep their
-  // item, their age bindings, and the scroll position.
+  // Reconciles by key, matching repeated keys one occurrence at a time, so
+  // delegates still in the snapshot keep their item, their age bindings, and
+  // the scroll position, and no row stays past the snapshot's rows.
   function applyModel() {
     var desired = buildEntries()
-    var wanted = {}
-    for (var w = 0; w < desired.length; w++) wanted[desired[w].key] = true
-    for (var i = entries.count - 1; i >= 0; i--) {
-      if (!wanted[entries.get(i).key]) entries.remove(i)
+    for (var d = 0; d < desired.length; d++) desired[d] = normalise(desired[d])
+    var oldCount = entries.count
+    var used = []
+    var desiredOfOld = []
+    for (var old = 0; old < oldCount; old++) {
+      used.push(false)
+      desiredOfOld.push(-1)
+    }
+    for (var j = 0; j < desired.length; j++) {
+      for (var e = 0; e < oldCount; e++) {
+        if (used[e] || entries.get(e).key !== desired[j].key) continue
+        used[e] = true
+        desiredOfOld[e] = j
+        break
+      }
+    }
+    var order = []
+    for (var o = 0; o < oldCount; o++) {
+      if (used[o]) order.push(desiredOfOld[o])
+    }
+    for (var r = oldCount - 1; r >= 0; r--) {
+      if (!used[r]) entries.remove(r)
     }
     for (var index = 0; index < desired.length; index++) {
-      var want = normalise(desired[index])
-      var existing = index
-      while (existing < entries.count && entries.get(existing).key !== want.key) existing++
-      if (existing === entries.count) {
-        entries.insert(index, want)
+      var at = order.indexOf(index)
+      if (at === -1) {
+        entries.insert(index, desired[index])
+        order.splice(index, 0, index)
       } else {
-        if (existing !== index) entries.move(existing, index, 1)
+        if (at !== index) {
+          entries.move(at, index, 1)
+          order.splice(index, 0, order.splice(at, 1)[0])
+        }
         var current = entries.get(index)
+        var want = desired[index]
         for (var k in shape) {
           if (current[k] !== want[k]) entries.setProperty(index, k, want[k])
         }
