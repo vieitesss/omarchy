@@ -100,6 +100,7 @@ case "$mode" in
         printf '%s\n' "$(<"$fake/oversize")" ;;
 esac
 last=""
+partial=""
 while :; do
     if [ -s "$fake/snapshot" ]; then
         cur=$(<"$fake/snapshot")
@@ -109,7 +110,10 @@ while :; do
         fi
     fi
     if IFS= read -r -t 0.02 line; then
-        printf '%s\n' "$line" >> "$fake/input"
+        printf '%s%s\n' "$partial" "$line" >> "$fake/input"
+        partial=""
+    elif [ -n "$line" ]; then
+        partial+="$line"
     else
         sleep 0.02
     fi
