@@ -155,18 +155,22 @@ PanelKeyCatcher {
     root.copyText(target)
   }
 
+  function agentIsLocal(row) {
+    var match = /^recado:\/\/([^\/]+)\//.exec(String(row.agentAddress || ""))
+    if (match) return match[1] === "local"
+    if (row.agentMachineTag !== "") return row.agentMachineTag === "local"
+    return row.machineLocal
+  }
+
   function copyUpstream(address) {
     var row = root.entryForAddress(address === undefined ? root.cursor : address)
     if (!row) return
-    if (!row.machineLocal) {
-      root.showNotice("upstream-remote", "")
+    if (row.agentUpstream) {
+      root.copyText(row.agentUpstream)
       return
     }
-    if (!row.agentUpstream) {
-      root.showNotice("upstream-none", "")
-      return
-    }
-    root.copyText(row.agentUpstream)
+    if (!root.agentIsLocal(row)) root.showNotice("upstream-remote", "")
+    else root.showNotice("upstream-none", "")
   }
 
   function copyCursor(upstream) {

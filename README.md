@@ -175,12 +175,12 @@ jump raises it without waiting for a refreshed list.
 `y` copies the selected agent's address and `Shift + y` copies its upstream
 address; right-clicking a row selects it and copies its address. The panel
 stays open and shows one plain line, `Copied ADDRESS`, or why it copied
-nothing. An upstream address is only used for a local agent: for another
-Machine's agent, or when recado gives the agent no upstream, `Shift + y` copies
-nothing and says why. Copying runs `wl-copy` with the address as its own
-argument, never in a shell string. The copied or failed line stays in the panel
-that made it until the next key, click or close, and closing another panel
-leaves it alone.
+nothing. `Shift + y` copies the agent's upstream whenever recado gives it one;
+otherwise it copies nothing and says why: another Machine's agent has none to
+copy from here, while an agent of this machine has none. Copying runs `wl-copy`
+with the address as its own argument, never in a shell string. The copied or
+failed line stays in the panel that made it until the next key, click or close,
+and closing another panel leaves it alone.
 
 Before the first snapshot the icon shows alone, with `Connecting` in its
 tooltip. The `?` is only for a stream that fails: when recado is missing, too
