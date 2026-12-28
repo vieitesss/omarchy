@@ -56,8 +56,10 @@ the directory.
 
 Omarchy does not see edits behind a link. While you work on a plugin, run
 `dev/relink-plugin.sh <plugin-id>` (default `vieitesss.battery`): it recreates
-the plugin's link on every save, which makes Omarchy reload it. It refuses to
-replace anything that is not a link into this repo.
+the plugin's link on every save, which makes Omarchy notice the change. The shell
+keeps the old code of a widget it has already loaded; run `omarchy restart shell`
+to load the new one. The script refuses to replace anything that is not a link
+into this repo.
 
 ## Battery history
 
@@ -167,7 +169,7 @@ The panel shows every Machine's agents in a nested tree, with state, directory,
 harness, model and time in state; unreachable Machines are dimmed. The arrows
 or `j` `k` move the selection, `Home` and `End` go to the first and last agent,
 `Enter` or a click on a row jumps to it, `Tab` goes to the next panel and `Esc`
-closes. A jump runs `recado focus ADDRESS`, raises the Rex (`brex`) window
+closes. A jump runs `recado focus -- ADDRESS`, raises the Rex (`brex`) window
 through Hyprland and closes the panel; if it fails, the panel stays open with
 recado's reason.
 
