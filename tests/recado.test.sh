@@ -159,6 +159,7 @@ run_case main "$work_root/home-main" "$work_root/bin" "$work_root/fake-main"
 run_case panel "$work_root/home-main" "$work_root/bin" "$work_root/fake-panel"
 run_case brex "$work_root/home-main" "$work_root/bin" "$work_root/fake-brex"
 run_case jumpmulti "$work_root/home-main" "$work_root/bin" "$work_root/fake-jumpmulti"
+run_case panelfailure "$work_root/home-main" "$work_root/bin" "$work_root/fake-panelfailure"
 printf '%s\n' '{"clients":[{"address":"0xbeef","class":"brex","focusHistoryID":0},{"address":"0xcafe","class":"brex","focusHistoryID":2}],"monitors":[],"workspaces":[],"activewindow":{}}' > "$hypr_responses"
 python3 "$repo_root/tests/recado/fake-hyprland.py" "$work_root/run/hypr/probe" "$hypr_responses" \
     > "$work_root/fake-hypr/server.out" 2>&1 &

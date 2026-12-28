@@ -1048,6 +1048,61 @@ ShellRoot {
       return
     }
 
+    if (root.scenario === "panelfailure") {
+      root.fakeWindows = [
+        { "class": "brex", address: "0xbeef", focusOrder: 0 }
+      ]
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, panelFixtureA())
+        setFocusMode("gone")
+        startService({
+          retryMin: 60000,
+          windowList: root.fakeWindowList,
+          windowRaiser: root.fakeRaiseWindow
+        })
+        widget = makeWidget()
+        extraWidget = makeWidgetOn(root.service)
+      }, () => root.service !== null && root.service.condition === "ok"
+        && root.widget !== null && root.extraWidget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null, () => {
+        buttonOf(root.extraWidget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.extraWidget.opened && contentOf(root.extraWidget) !== null, () => {
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/a1")
+        root.savedCount = root.focusCount()
+        c.activateCursor()
+      })
+      step(() => {}, () => root.focusCount() === root.savedCount + 1
+        && root.service.jumpFailureKind === "recado" && !root.service.jumping, () => {
+        var c1 = contentOf(root.widget)
+        var c2 = contentOf(root.extraWidget)
+        check("a failed jump shows its reason only in the panel it was started from",
+          [c1.jumpFailureText, c2.jumpFailureText, textOf(c1, "jumpFailure"), c2.jumpFailureLabel.visible],
+          ["agent recado://local/a1 is gone", "", "agent recado://local/a1 is gone", false])
+      }, 4000)
+      step(() => contentOf(root.extraWidget).moveRequested(0, 1),
+        () => contentOf(root.extraWidget).cursor === "recado://local/a1", () => {
+        check("a key in another panel leaves the failed jump line alone",
+          contentOf(root.widget).jumpFailureText, "agent recado://local/a1 is gone")
+      })
+      step(() => contentOf(root.extraWidget).closeRequested(), () => !root.extraWidget.opened, () => {
+        var c1 = contentOf(root.widget)
+        check("closing another panel leaves the failed jump line alone",
+          [c1.jumpFailureText, textOf(c1, "jumpFailure")],
+          ["agent recado://local/a1 is gone", "agent recado://local/a1 is gone"])
+      })
+      step(() => contentOf(root.widget).closeRequested(), () => !root.widget.opened, () => {
+        check("closing the failing panel clears its line",
+          [root.service.jumpFailureKind, root.service.jumpFailureDetail], ["", ""])
+      })
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "jumpstop") {
       root.fakeWindows = [
         { "class": "brex", address: "0xbeef", focusOrder: 0 }
