@@ -1314,6 +1314,42 @@ ShellRoot {
       return
     }
 
+    if (root.scenario === "copyrace") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, copyFixture())
+        setCopyMode("race")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        root.savedCount = root.copyCalls()
+        c.setCursor("recado://local/a1")
+        c.textKey("y", 0)
+      })
+      step(() => {}, () => root.copyCalls() === root.savedCount + 1, () => {
+        contentOf(root.widget).setCursor("recado://local/a2")
+        contentOf(root.widget).textKey("y", 0)
+        root.waitUntil = Date.now() + 600
+      }, 4000)
+      step(() => {}, () => Date.now() >= root.waitUntil && root.copyCalls() === root.savedCount + 2, () => {
+        var c = contentOf(root.widget)
+        check("two copies in quick succession keep the second one",
+          [root.copyCalls(), root.service.copyPending, c.jumpFailureText, c.jumpFailureLabel.visible],
+          [root.savedCount + 2, false, "Copied recado://local/a2", true])
+        check("the second copy is what lands in the clipboard", root.copied(), "recado://local/a2")
+        check("the first copy's result never replaces the second",
+          [root.service.noticeKindFor(root.widget), root.service.noticeDetailFor(root.widget)],
+          ["copied", "recado://local/a2"])
+      }, 4000)
+      step(() => root.stopCurrent(), () => true)
+      return
+    }
+
     if (root.scenario === "copyisolate") {
       step(() => {
         writeFile(modeFile, "normal")
