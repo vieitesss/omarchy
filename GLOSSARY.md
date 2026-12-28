@@ -42,3 +42,11 @@ _Avoid_: Pending, blocked
 **Asking**:
 An **Agent** asking you a question; the icon turns urgent while one does.
 _Avoid_: Questioning, urgent
+
+**Jump**:
+Showing an **Agent**'s terminal in the Rex app from the panel.
+_Avoid_: Focus, open
+
+**Upstream address**:
+The address other computers use to reach an **Agent** on this **Machine**.
+_Avoid_: Remote address
