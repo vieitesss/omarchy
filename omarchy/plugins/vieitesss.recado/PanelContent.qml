@@ -220,8 +220,8 @@ PanelKeyCatcher {
       var when = formatAsOf(asOf)
       var why = clean(error) || "-"
       return when !== ""
-        ? strings.t("machine.unreachableSince").arg(name).arg(when).arg(why)
-        : strings.t("machine.unreachable").arg(name).arg(why)
+        ? strings.t("machine.unreachableSince").arg(name, when, why)
+        : strings.t("machine.unreachable").arg(name, why)
     }
     if (status !== "" && status !== "ok") {
       var detail = clean(error)
