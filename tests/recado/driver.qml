@@ -379,6 +379,25 @@ ShellRoot {
     })
   }
 
+  function upstreamFixture() {
+    return JSON.stringify({
+      v: 1, waiting: 0, asking: 0,
+      machines: [
+        { name: "local", status: "ok", agents: [
+          panelAgent("m", { address: "recado://local/m", upstream: "recado+upstream://inst/m" }),
+          panelAgent("s1", { address: "recado://rpi/s1", machine: "rpi" }),
+          panelAgent("s4", { address: "recado://rpi/s4" })
+        ] },
+        { name: "rpi", status: "ok", agents: [
+          panelAgent("r", { address: "recado://rpi/r" }),
+          panelAgent("s2", { address: "recado://local/s2", machine: "local",
+            upstream: "recado+upstream://inst/s2" }),
+          panelAgent("s3", { address: "recado://local/s3", machine: "local" })
+        ] }
+      ]
+    })
+  }
+
   function panelFixtureC(changed) {
     var agents = []
     var waiting = 0, asking = 0
@@ -1232,11 +1251,11 @@ ShellRoot {
       step(() => {
         root.savedCount = root.copyCalls()
         contentOf(root.widget).textKey("Y", Qt.ShiftModifier)
-      }, () => contentOf(root.widget).jumpFailureText === "upstream addresses are only for this machine's agents", () => {
+      }, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://rpi/ignored", () => {
         var c = contentOf(root.widget)
-        check("Shift + Y on another Machine's agent copies nothing and says why",
-          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
-          [root.savedCount, true, "upstream addresses are only for this machine's agents"])
+        check("Shift + Y copies the upstream of an agent on another Machine",
+          [root.copied(), root.copyCalls(), c.jumpFailureLabel.visible],
+          ["recado+upstream://rpi/ignored", root.savedCount + 1, true])
         contentOf(root.widget).setCursor("recado://local/a1")
       }, 4000)
       step(() => {
@@ -1445,6 +1464,71 @@ ShellRoot {
       step(() => { root.stopCurrent(); root.waitUntil = Date.now() + 200 }, () => Date.now() >= root.waitUntil, () => {})
       step(() => probe.check(root.savedChildPid, 300), () => probe.done, () =>
         check("destroying the plugin never stops a finished copy's child", probe.alive, true))
+      return
+    }
+
+    if (root.scenario === "copyupstream") {
+      step(() => {
+        writeFile(modeFile, "normal")
+        writeFile(snapshotFile, upstreamFixture())
+        setCopyMode("ok")
+        startService({ retryMin: 60000 })
+        widget = makeWidget()
+      }, () => root.service !== null && root.service.condition === "ok" && root.widget !== null, () => {
+        buttonOf(root.widget).pressed(Qt.LeftButton)
+      })
+      step(() => {}, () => root.widget.opened && contentOf(root.widget) !== null
+        && orderedAgentRows(root.widget).length === 6, () => {
+        var c = contentOf(root.widget)
+        root.savedCount = root.copyCalls()
+        c.setCursor("recado://local/m")
+        c.textKey("Y", Qt.ShiftModifier)
+      })
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/m", () => {
+        check("Shift + Y copies an upstream whenever the agent has one",
+          [root.copied(), root.copyCalls()], ["recado+upstream://inst/m", root.savedCount + 1])
+        var c = contentOf(root.widget)
+        c.setCursor("recado://rpi/s1")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "upstream addresses are only for this machine's agents", () => {
+        var c = contentOf(root.widget)
+        check("an agent shown here whose address is on another Machine says why",
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
+          [root.savedCount + 1, true, "upstream addresses are only for this machine's agents"])
+        c.setCursor("recado://rpi/s4")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "upstream addresses are only for this machine's agents", () => {
+        var c = contentOf(root.widget)
+        check("an agent with a remote address and no tag says why",
+          [root.copyCalls(), c.jumpFailureText],
+          [root.savedCount + 1, "upstream addresses are only for this machine's agents"])
+        c.setCursor("recado://rpi/r")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "upstream addresses are only for this machine's agents", () => {
+        var c = contentOf(root.widget)
+        check("an agent with no upstream on another Machine says why",
+          [root.copyCalls(), c.jumpFailureText],
+          [root.savedCount + 1, "upstream addresses are only for this machine's agents"])
+        c.setCursor("recado://local/s2")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "Copied recado+upstream://inst/s2", () => {
+        check("Shift + Y copies an upstream even when shown under another Machine",
+          [root.copied(), root.copyCalls()], ["recado+upstream://inst/s2", root.savedCount + 2])
+        var c = contentOf(root.widget)
+        c.setCursor("recado://local/s3")
+        c.textKey("Y", Qt.ShiftModifier)
+      }, 4000)
+      step(() => {}, () => contentOf(root.widget).jumpFailureText === "recado gave no upstream address for this agent", () => {
+        var c = contentOf(root.widget)
+        check("an agent of this machine with no upstream gets the no-upstream text",
+          [root.copyCalls(), c.jumpFailureLabel.visible, c.jumpFailureText],
+          [root.savedCount + 2, true, "recado gave no upstream address for this agent"])
+      }, 4000)
+      step(() => root.stopCurrent(), () => true)
       return
     }
 

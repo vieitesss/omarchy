@@ -200,6 +200,7 @@ run_case copyrace "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyr
 run_case copytimeout "$work_root/home-main" "$work_root/bin" "$work_root/fake-copytimeout"
 run_case copyclose "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyclose"
 run_case copydetach "$work_root/home-main" "$work_root/bin" "$work_root/fake-copydetach"
+run_case copyupstream "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyupstream"
 run_case copyisolate "$work_root/home-main" "$work_root/bin" "$work_root/fake-copyisolate"
 printf '%s\n' '{"clients":[{"address":"0xbeef","class":"brex","focusHistoryID":0},{"address":"0xcafe","class":"brex","focusHistoryID":2}],"monitors":[],"workspaces":[],"activewindow":{}}' > "$hypr_responses"
 python3 "$repo_root/tests/recado/fake-hyprland.py" "$work_root/run/hypr/probe" "$hypr_responses" \
