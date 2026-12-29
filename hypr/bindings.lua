@@ -34,6 +34,10 @@ o.rebind("SUPER + CTRL + SPACE", "Emojis", { panel = "omarchy.emojis" })
 -- Path picker (replaces: toggle locking on idle, still in the Toggle menu).
 o.rebind("SUPER + CTRL + I", "Insert path", { panel = "vieitesss.paths" })
 
+-- brex is a terminal, so universal copy and paste (and the path picker) must
+-- press Ctrl+Shift+C/V in it. The tag also adds transparency; keep brex opaque.
+o.window("brex", { tag = "+terminal", opacity = "1 1" })
+
 -- Recado agent panel (replaces: Audio, moved to SUPER + ALT + A).
 o.rebind("SUPER + CTRL + A", "Recado", { panel = "vieitesss.recado" })
 
