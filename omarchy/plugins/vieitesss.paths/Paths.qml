@@ -95,7 +95,9 @@ Item {
   }
 
   function complete() {
-    if (selectedIndex < paths.length) setQuery(shorten(paths[selectedIndex]))
+    // The first path is the folder already typed, so complete to what is in it.
+    var index = selectedIndex === 0 && query.endsWith("/") ? 1 : selectedIndex
+    if (index < paths.length) setQuery(shorten(paths[index]))
   }
 
   function insert(relative) {
